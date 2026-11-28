@@ -14,7 +14,7 @@ same as JSON, /api/status?i=<n> just the n-th visible service. The checks run
 here on the server, not in the browser.
 
 Host actions: the portal has no Docker access. POST /api/<action>/<app> (update,
-restart, stop, start, logs, check, self-update) drops DATA_DIR/requests/<action>@<app>,
+restart, stop, start, logs, check, self-update, watch) drops DATA_DIR/requests/<action>@<app>,
 which `homie process-requests` on the host picks up. homie writes the results:
 updates.json (state and versions per app), updates-log.jsonl (history),
 health.json (checks from `homie watch`) and logs/<app>.log. POST
@@ -58,7 +58,7 @@ UPDATES_LOG_PATH = os.path.join(DATA_DIR, "updates-log.jsonl")
 UPDATES_LOG_SHOWN = 50
 HEALTH_PATH = os.path.join(DATA_DIR, "health.json")
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
-HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update")
+HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch")
 MAX_CONFIG_BYTES = 1_000_000
 # Compose app folder names; srv on the host also checks the name is a real app
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

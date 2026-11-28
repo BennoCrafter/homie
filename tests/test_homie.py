@@ -50,12 +50,12 @@ class RequestsTest(unittest.TestCase):
     def test_only_known_actions_and_apps(self):
         requests = Path(homie.REQUESTS_DIR)
         requests.mkdir(parents=True, exist_ok=True)
-        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie"):
+        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie", "watch@all"):
             (requests / name).touch()
         handled = []
         with mock.patch.object(homie, "apps", return_value=["web"]), mock.patch.object(homie, "handle", lambda a, t: handled.append((a, t))):
             homie.process_requests()
-        self.assertEqual(sorted(handled), [("check", "all"), ("self-update", "homie"), ("update", "web"), ("update", "web")])
+        self.assertEqual(sorted(handled), [("check", "all"), ("self-update", "homie"), ("update", "web"), ("update", "web"), ("watch", "all")])
         self.assertEqual(list(requests.iterdir()), [])
 
 

@@ -52,6 +52,8 @@ async function refresh() {
   }
   for (const [key, at] of pending) {
     const [action, app] = key.split("@");
+    // watch leaves no history entry; it's done once health.json is newer than the request
+    if (action === "watch" && state.health?.checkedAt >= at) pending.delete(key);
     if (state.log.some((entry) => entry.action === action && entry.app === app && entry.at >= at && entry.state !== "running")) {
       pending.delete(key);
     }
@@ -103,6 +105,7 @@ function renderHealth() {
     <div class="panel-head">
       <h2>Health</h2>
       <span class="muted">checked ${timeAgo(health.checkedAt)}</span>
+      ${actionButton("watch", "all", busy("watch", "all") ? "Checking…" : "Check again")}
       ${newer ? actionButton("self-update", "homie", `Install homie ${escapeHtml(health.latestVersion)}`, "primary") : ""}
     </div>
     <ul class="checks">
