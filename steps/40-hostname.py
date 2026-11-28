@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# desc: Set hostname from SERVER_NAME in config.py
+# desc: Set hostname from `name` in homie.toml
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +12,7 @@ step("Hostname")
 if not SERVER_NAME:
     current = subprocess.run(["scutil", "--get", "LocalHostName"],
                               capture_output=True, text=True).stdout.strip()
-    ok(f"SERVER_NAME is empty, leaving hostname as {current}")
+    ok(f"name is empty, leaving hostname as {current}")
     sys.exit(0)
 
 ensure_sudo()
