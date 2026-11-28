@@ -44,7 +44,7 @@ export function renderError(message) {
  * Grouping is optional: services without a `group` end up in an unnamed group,
  * which is rendered without a heading. Groups keep the order of first appearance.
  */
-function groupServices(services) {
+export function groupServices(services) {
   const groups = new Map();
   for (const service of services) {
     const name = service.group || "";
@@ -95,7 +95,7 @@ export function serviceUrl(service) {
 }
 
 /** Short label on the right: ":8001/path" for port-based services, the host for full URLs. */
-function addressLabel(service, url) {
+export function addressLabel(service, url) {
   if (service.port) {
     const path = service.path && service.path !== "/" ? service.path : "";
     return `:${service.port}${path}`;

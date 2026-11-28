@@ -106,7 +106,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
             # "<action>@<app>": '@' can't appear in an app name, so homie on the host can split it safely
             os.makedirs(REQUESTS_DIR, exist_ok=True)
             open(os.path.join(REQUESTS_DIR, f"{action}@{app}"), "w").close()
-            return self.send_json(202, {"requested": action, "app": app})
+            return self.send_json(202, {"requested": action, "app": app, "at": int(time.time())})
         try:
             enabled = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")["enabled"]
             if not isinstance(enabled, bool):
@@ -168,8 +168,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
         url_path = urlsplit(path).path
         if url_path == "/config.json":
             return CONFIG_PATH
-        if url_path == "/status":
-            return os.path.join(HTML_DIR, "status.html")
+        if url_path in ("/status", "/admin"):
+            return os.path.join(HTML_DIR, url_path[1:] + ".html")
         if url_path.startswith(DATA_URL_PREFIX):
             # Reuse the base class's safe path handling (strips "..", etc.), rooted at DATA_DIR.
             html_dir, self.directory = self.directory, DATA_DIR

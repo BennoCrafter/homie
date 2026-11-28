@@ -36,15 +36,20 @@ Edit `config.json` in the data folder. Open pages pick up changes automatically.
 | `group`    | Optional section heading; services without a group are listed without one |
 | `newTab`   | `true` to open in a new tab |
 | `hidden`   | `true` to hide without deleting |
-| `app`      | Folder name of the app in `srv/apps` (e.g. `"paperless-ngx"`); shows an Update button and a nightly Auto toggle |
+| `app`      | Folder name of the app in `~/srv/apps` (e.g. `"paperless-ngx"`); links the service to its updates on `/admin` |
 
 Top-level `titleImage` shows an image next to the title (a logo URL, a file in the data folder like `"data/logo.png"`, or any value an `icon` accepts — see below). `titleImageSize` sets its height: a number in pixels (`40`) or any CSS length (`"3rem"`); default 2.5rem. Top-level `statusCheck: false` hides the green/red reachability dot.
 
 ### Status
 `/status` shows whether each service answers, `/api/status` returns the same as JSON (`checkedAt`, `summary` with `total`/`up`/`down`, and per service `name`, `group`, `url`, `status` `"up"`/`"down"`, `httpStatus`, `latencyMs`, `error`); `/api/status?i=<n>` returns only the n-th visible service, which `/status` uses to fill in each row as soon as it answers. The server makes the checks itself; any HTTP response counts as up. Port-based services are checked on `STATUS_HOST` (set to the Docker host in `docker-compose.yml`), otherwise on the host the portal was opened with.
 
-### Updates
-The portal has no Docker access. The Update button `POST`s to `/api/update/<app>`, which only drops a file into `DATA_DIR/requests/`; a LaunchAgent on the host runs `srv process-requests`, updates known apps and writes the result to `DATA_DIR/updates.json`. The Auto toggle edits `DATA_DIR/autoupdate.json`, used by the nightly `srv auto-update`. `GET /api/updates` returns both. POSTs need an `X-Portal: 1` header so other websites can't trigger them. Grid/list layout is remembered per browser.
+### Admin
+`/admin` edits the portal and shows what runs on the host:
+- **Services**: add, edit, delete and drag to reorder (dropping onto another group moves the service there); title, subtitle and logo under *Page settings*. Every change is saved to `config.json` right away (`POST /api/config`, previous version kept as `config.json.bak`).
+- **Updates**: per app the installed and latest version, Update / Restart / Stop / Logs buttons, the nightly Auto toggle and *Check now*.
+- **Health** and **History**: what `homie` on the host last reported.
+
+The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; [homie](https://github.com/BennoCrafter/homie) on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
 
 ### Icons
 - App logos from [dashboard-icons](https://dashboardicons.com): `"paperless-ngx"`, `"jellyfin"`, `"home-assistant"`, …
@@ -57,16 +62,18 @@ Icons load from the jsDelivr CDN. If an icon can't load, the first letter of the
 No build step: plain HTML, CSS and native ES modules.
 
 ```
-server.py            static file server: html/ at /, DATA_DIR at /data/, /api/status, /api/update* (stdlib only)
+server.py            static file server: html/ at /, DATA_DIR at /data/, /api/status, /api/config, host actions (stdlib only)
 default_config.json  template copied to DATA_DIR/config.json on first start
 html/
   index.html         page skeleton
   status.html        /status page
+  admin.html         /admin page
   css/style.css      all styles (theme variables at the top)
   js/
     main.js          entry point: loads config, polls for changes
     portal.js        renders the service list + online check
-    updates.js       Update button, Auto toggle, polls /api/updates
+    admin.js         /admin entry point + service editor
+    updates.js       /admin updates, health and history from /api/updates
     status.js        renders /status from /api/status
     icons.js         icon resolution (dashboard-icons, Lucide, emoji, URLs) + fallbacks
     config.js        loads config.json

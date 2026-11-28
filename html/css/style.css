@@ -145,7 +145,9 @@ button {
 
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -358,4 +360,298 @@ body[data-view="grid"] .status-dot {
 
 .status-detail.down {
   color: var(--down);
+}
+
+/* ==========================================================================
+   Admin page
+   ========================================================================== */
+
+.panel {
+  margin-bottom: 18px;
+  padding: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.panel-head h2 {
+  flex: 1 0 auto;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.hint {
+  margin: -4px 0 10px;
+}
+
+.mono {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+button.small {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 0.8125rem;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+button.danger {
+  color: var(--down);
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+select,
+input:not([type="checkbox"]) {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+.app-list,
+.edit-list,
+.history,
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-row,
+.edit-row,
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.app-row:first-child,
+.history-item:first-child {
+  border-top: 0;
+}
+
+.app-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.update-state {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.update-state.failed {
+  color: var(--down);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.check-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-name {
+  font-weight: 600;
+}
+
+.check-hint {
+  width: 100%;
+  padding-left: 16px;
+  font-size: 0.8125rem;
+  color: var(--down);
+}
+
+.edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.edit-row {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  cursor: grab;
+}
+
+.edit-row.is-hidden {
+  opacity: 0.55;
+}
+
+.edit-row.dragging {
+  opacity: 0.4;
+}
+
+.edit-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.edit-row.drop-after  { box-shadow: 0 2px 0 var(--accent); }
+
+.drag-handle {
+  color: var(--muted);
+}
+
+.history-item {
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+}
+
+.history-what {
+  flex: 1;
+}
+
+.history-item details {
+  width: 100%;
+}
+
+.log-output {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 6px;
+  font: 0.75rem/1.4 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 18px;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.form-grid label.wide {
+  grid-column: 1 / -1;
+}
+
+.form-grid label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+
+.icon-input {
+  display: flex;
+  gap: 6px;
+}
+
+.icon-input input {
+  flex: 1;
+}
+
+details summary {
+  margin: 12px 0 8px;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dialog-actions button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 12px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+@media (max-width: 560px) {
+  .panel-head,
+  .app-actions {
+    flex-wrap: wrap;
+  }
+
+  .app-row {
+    flex-wrap: wrap;
+  }
+
+  .app-row .service-text {
+    flex-basis: 100%;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
 }
