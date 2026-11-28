@@ -245,35 +245,18 @@ a.service:hover {
 .status-dot.up   { background: var(--up); }
 .status-dot.down { background: var(--down); }
 
-.update-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  font-size: 0.8125rem;
-  color: var(--muted);
+.badge {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
-.update-button {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px 8px;
-}
-
-.update-button:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-
-.auto-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-
-.update-state.failed {
-  color: var(--down);
+.badge.problem {
+  background: var(--down);
 }
 
 body[data-view="grid"] .service-list {
@@ -312,19 +295,12 @@ body[data-view="grid"] .status-dot {
   right: 14px;
 }
 
-body[data-view="grid"] .update-controls {
-  flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
 @media (max-width: 560px) {
   header {
     flex-wrap: wrap;
   }
 
-  .service-address,
-  .update-state {
+  .service-address {
     display: none;
   }
 }

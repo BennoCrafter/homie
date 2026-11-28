@@ -1,6 +1,5 @@
 /** Renders the service list. */
 import { serviceIconHtml } from "./icons.js";
-import { applyUpdateState, updateControlsHtml } from "./updates.js";
 import { $, escapeHtml } from "./util.js";
 
 const STATUS_TIMEOUT_MS = 4000;
@@ -20,7 +19,6 @@ export function renderPortal(config) {
     : `<p class="message">No services yet. Add some in config.json.</p>`;
 
   if (config.statusCheck !== false) checkReachability(container);
-  applyUpdateState();
 }
 
 /**
@@ -69,10 +67,8 @@ function serviceHtml(service) {
   const url = serviceUrl(service);
   const target = service.newTab ? ` target="_blank" rel="noopener"` : "";
   const description = service.desc ? `<div class="service-desc">${escapeHtml(service.desc)}</div>` : "";
-  const app = service.app ? ` data-app="${escapeHtml(service.app)}"` : "";
-
   return `
-    <div class="service"${app}>
+    <div class="service">
       <a class="service-link" href="${escapeHtml(url)}"${target}>
         <div class="icon">${serviceIconHtml(service)}</div>
         <div class="service-text">
@@ -82,7 +78,6 @@ function serviceHtml(service) {
         <span class="service-address">${escapeHtml(addressLabel(service, url))}</span>
         <span class="status-dot" title="Checking…"></span>
       </a>
-      ${service.app ? updateControlsHtml() : ""}
     </div>`;
 }
 

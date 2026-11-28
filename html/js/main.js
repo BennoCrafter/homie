@@ -5,7 +5,7 @@
 import { fetchConfigText } from "./config.js";
 import { installIconFallback } from "./icons.js";
 import { renderError, renderPortal } from "./portal.js";
-import { installUpdateControls, refreshUpdates } from "./updates.js";
+import { $ } from "./util.js";
 
 const RELOAD_INTERVAL_MS = 15_000;
 const VIEW_KEY = "portal.view";
@@ -25,6 +25,22 @@ async function reload() {
     if (config) console.warn("Config reload failed, keeping last good version:", error);
     else renderError(error.message);
   }
+}
+
+/** Badge next to the Admin link: failed updates and health problems first, else waiting updates. */
+async function refreshAdminBadge() {
+  try {
+    const response = await fetch("api/updates", { cache: "no-store" });
+    if (!response.ok) return;
+    const { status, health } = await response.json();
+    const apps = Object.values(status);
+    const updates = apps.filter((app) => app.updateAvailable).length;
+    const problems = apps.filter((app) => app.state === "failed").length + (health?.checks || []).filter((check) => !check.ok).length;
+    const badge = $("#admin-badge");
+    badge.hidden = !updates && !problems;
+    badge.textContent = problems ? `${problems} ${problems === 1 ? "problem" : "problems"}` : `${updates} ${updates === 1 ? "update" : "updates"}`;
+    badge.classList.toggle("problem", problems > 0);
+  } catch {}
 }
 
 /** Grid or list layout, remembered per browser (storage can be unavailable, e.g. private windows). */
@@ -47,17 +63,16 @@ function savedView() {
 }
 
 installIconFallback();
-installUpdateControls();
 setView(savedView());
 document.querySelector(".view-toggle").addEventListener("click", ({ target }) => {
   if (target.dataset.view) setView(target.dataset.view);
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) reload().then(refreshUpdates);
+  if (!document.hidden) reload().then(refreshAdminBadge);
 });
 setInterval(() => {
-  if (!document.hidden) reload().then(refreshUpdates);
+  if (!document.hidden) reload().then(refreshAdminBadge);
 }, RELOAD_INTERVAL_MS);
 
-reload().then(refreshUpdates);
+reload().then(refreshAdminBadge);
