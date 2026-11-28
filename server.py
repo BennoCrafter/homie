@@ -13,11 +13,13 @@ hard refresh. Standard library only.
 same as JSON, /api/status?i=<n> just the n-th visible service. The checks run
 here on the server, not in the browser.
 
-Updates: the portal has no Docker access. POST /api/update/<app> drops a file in
-DATA_DIR/requests/, which the host's `srv process-requests` picks up; it writes
-the result to DATA_DIR/updates.json. POST /api/autoupdate/<app> with
-{"enabled": bool} edits DATA_DIR/autoupdate.json, read by the nightly
-`srv auto-update`. GET /api/updates returns both.
+Host actions: the portal has no Docker access. POST /api/<action>/<app> (update,
+restart, stop, start, logs, check, self-update) drops DATA_DIR/requests/<action>@<app>,
+which `homie process-requests` on the host picks up. homie writes the results:
+updates.json (state and versions per app), updates-log.jsonl (history),
+health.json (checks from `homie watch`) and logs/<app>.log. POST
+/api/autoupdate/<app> with {"enabled": bool} edits autoupdate.json, read by the
+nightly `homie auto-update`. GET /api/updates returns all of it.
 
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
@@ -52,6 +54,11 @@ DATA_URL_PREFIX = "/data/"
 REQUESTS_DIR = os.path.join(DATA_DIR, "requests")
 UPDATES_PATH = os.path.join(DATA_DIR, "updates.json")
 AUTOUPDATE_PATH = os.path.join(DATA_DIR, "autoupdate.json")
+UPDATES_LOG_PATH = os.path.join(DATA_DIR, "updates-log.jsonl")
+UPDATES_LOG_SHOWN = 50
+HEALTH_PATH = os.path.join(DATA_DIR, "health.json")
+# What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
+HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update")
 MAX_CONFIG_BYTES = 1_000_000
 # Compose app folder names; srv on the host also checks the name is a real app
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -76,7 +83,12 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if path == "/api/status":
             self.send_status_json()
         elif path == "/api/updates":
-            self.send_json(200, {"status": read_json(UPDATES_PATH, {}), "auto": read_json(AUTOUPDATE_PATH, [])})
+            self.send_json(200, {
+                "status": read_json(UPDATES_PATH, {}),
+                "auto": read_json(AUTOUPDATE_PATH, []),
+                "log": read_log(UPDATES_LOG_PATH, UPDATES_LOG_SHOWN),
+                "health": read_json(HEALTH_PATH, None),
+            })
         else:
             super().do_GET()
 
@@ -86,14 +98,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
             return self.send_json(403, {"error": "missing X-Portal header"})
         if urlsplit(self.path).path == "/api/config":
             return self.save_config()
-        match = re.fullmatch(r"/api/(update|autoupdate)/([^/]+)", urlsplit(self.path).path)
-        if not match or not APP_NAME.match(match[2]):
+        match = re.fullmatch(r"/api/([a-z-]+)/([^/]+)", urlsplit(self.path).path)
+        if not match or not APP_NAME.match(match[2]) or match[1] not in (*HOST_ACTIONS, "autoupdate"):
             return self.send_json(404, {"error": "unknown endpoint or app"})
         action, app = match.groups()
-        if action == "update":
+        if action != "autoupdate":
+            # "<action>@<app>": '@' can't appear in an app name, so homie on the host can split it safely
             os.makedirs(REQUESTS_DIR, exist_ok=True)
-            open(os.path.join(REQUESTS_DIR, app), "w").close()
-            return self.send_json(202, {"requested": app})
+            open(os.path.join(REQUESTS_DIR, f"{action}@{app}"), "w").close()
+            return self.send_json(202, {"requested": action, "app": app})
         try:
             enabled = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")["enabled"]
             if not isinstance(enabled, bool):
@@ -226,6 +239,22 @@ def read_json(path: str, default):
             return json.load(file)
     except (OSError, ValueError):
         return default
+
+
+def read_log(path: str, count: int) -> list:
+    """Newest `count` entries of a JSON-lines file, newest first; unreadable lines are skipped."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            lines = file.readlines()[-count:]
+    except OSError:
+        return []
+    entries = []
+    for line in reversed(lines):
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            pass
+    return entries
 
 
 def write_json(path: str, value) -> None:
