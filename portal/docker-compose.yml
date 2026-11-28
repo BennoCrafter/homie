@@ -1,0 +1,21 @@
+services:
+  portal:
+    image: docker.io/library/python:3-alpine
+    restart: unless-stopped
+    init: true
+    command: ["python", "/app/server.py"]
+    environment:
+      - PORT=80
+      - DATA_DIR=/app/data
+      # /status checks port-based services from inside the container, so reach them via the Docker host
+      - STATUS_HOST=host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "80:80"
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./html:/app/html:ro
+      - ./default_config.json:/app/default_config.json:ro
+      # data path: change here
+      - ../../data/portal:/app/data

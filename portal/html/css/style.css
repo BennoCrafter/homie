@@ -1,0 +1,657 @@
+/* ==========================================================================
+   Theme
+   ========================================================================== */
+
+:root {
+  --bg: #f5f5f4;
+  --card: #fff;
+  --fg: #1c1c1e;
+  --muted: #6b6b70;
+  --line: #e2e2df;
+  --accent: #2f6f4f;
+  --up: #2e9d5b;
+  --down: #c2453d;
+  --radius: 10px;
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161617;
+    --card: #1f1f21;
+    --fg: #f2f2f2;
+    --muted: #9a9aa0;
+    --line: #2e2e31;
+    --accent: #6fc59a;
+    --up: #4fcf86;
+    --down: #ef6b62;
+  }
+}
+
+/* ==========================================================================
+   Base & layout
+   ========================================================================== */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: 0.9375rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.titles {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --title-image-size (the height) is set from config.titleImageSize; wide logos keep their aspect ratio. */
+.title-image {
+  --size: var(--title-image-size, 2.5rem);
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: var(--size);
+  min-width: var(--size);
+  color: var(--accent);
+  font-size: calc(var(--size) * 0.67);
+  line-height: 1;
+}
+
+.title-image[hidden] {
+  display: none;
+}
+
+.title-image img {
+  display: block;
+  width: auto;
+  height: var(--size);
+  object-fit: contain;
+}
+
+.title-image .glyph {
+  width: calc(var(--size) * 0.8);
+  height: calc(var(--size) * 0.8);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.2;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.subtitle:empty {
+  display: none;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+
+.toolbar a {
+  color: var(--accent);
+}
+
+.view-toggle {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 0;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.view-toggle button + button {
+  border-left: 1px solid var(--line);
+}
+
+.view-toggle button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.message {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.message.error {
+  color: var(--down);
+}
+
+/* ==========================================================================
+   Services: list (default) and grid (body[data-view="grid"])
+   ========================================================================== */
+
+.group + .group {
+  margin-top: 20px;
+}
+
+.group-title {
+  margin: 0 0 8px 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.service-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.service {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.service:has(.service-link:hover),
+a.service:hover {
+  border-color: var(--accent);
+}
+
+.service-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.service-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.service-name {
+  font-weight: 600;
+}
+
+.service-desc {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-address {
+  flex: none;
+  font: 0.8125rem ui-monospace, Menlo, monospace;
+  color: var(--muted);
+}
+
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.status-dot.up   { background: var(--up); }
+.status-dot.down { background: var(--down); }
+
+.badge {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge.problem {
+  background: var(--down);
+}
+
+body[data-view="grid"] .service-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+body[data-view="grid"] .service {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+}
+
+body[data-view="grid"] .service-link {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+body[data-view="grid"] .service-text {
+  flex: none;
+  width: 100%;
+}
+
+body[data-view="grid"] .service-address {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-view="grid"] .status-dot {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+@media (max-width: 560px) {
+  header {
+    flex-wrap: wrap;
+  }
+
+  .service-address {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Icons
+   ========================================================================== */
+
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.icon img {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+}
+
+/* Lucide SVGs are used as a mask so they take the current text color. URL comes from --src. */
+.glyph {
+  display: inline-block;
+  width: 58%;
+  height: 58%;
+  background: currentColor;
+  -webkit-mask: var(--src) center / contain no-repeat;
+  mask: var(--src) center / contain no-repeat;
+}
+
+/* ==========================================================================
+   Status page
+   ========================================================================== */
+
+.status-group {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status-detail {
+  max-width: 40%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.status-detail.down {
+  color: var(--down);
+}
+
+/* ==========================================================================
+   Admin page
+   ========================================================================== */
+
+.panel {
+  margin-bottom: 18px;
+  padding: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.panel-head h2 {
+  flex: 1 0 auto;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.hint {
+  margin: -4px 0 10px;
+}
+
+.mono {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+button.small {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 0.8125rem;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+button.danger {
+  color: var(--down);
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+select,
+input:not([type="checkbox"]) {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+.app-list,
+.edit-list,
+.history,
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-row,
+.edit-row,
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.app-row:first-child,
+.history-item:first-child {
+  border-top: 0;
+}
+
+.app-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.update-state {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.update-state.failed {
+  color: var(--down);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.check-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-name {
+  font-weight: 600;
+}
+
+.check-hint {
+  width: 100%;
+  padding-left: 16px;
+  font-size: 0.8125rem;
+  color: var(--down);
+}
+
+.edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.edit-row {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  cursor: grab;
+}
+
+.edit-row.is-hidden {
+  opacity: 0.55;
+}
+
+.edit-row.dragging {
+  opacity: 0.4;
+}
+
+.edit-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.edit-row.drop-after  { box-shadow: 0 2px 0 var(--accent); }
+
+.drag-handle {
+  color: var(--muted);
+}
+
+.history-item {
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+}
+
+.history-what {
+  flex: 1;
+}
+
+.history-item details {
+  width: 100%;
+}
+
+.log-output {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 6px;
+  font: 0.75rem/1.4 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 18px;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.form-grid label.wide {
+  grid-column: 1 / -1;
+}
+
+.form-grid label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+
+.icon-input {
+  display: flex;
+  gap: 6px;
+}
+
+.icon-input input {
+  flex: 1;
+}
+
+details summary {
+  margin: 12px 0 8px;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dialog-actions button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 12px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+@media (max-width: 560px) {
+  .panel-head,
+  .app-actions {
+    flex-wrap: wrap;
+  }
+
+  .app-row {
+    flex-wrap: wrap;
+  }
+
+  .app-row .service-text {
+    flex-basis: 100%;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

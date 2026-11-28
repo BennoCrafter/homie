@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/admin.js"></script>
+</head>
+<body data-view="list">
+  <main>
+    <header>
+      <div class="titles">
+        <h1>Admin</h1>
+        <p class="subtitle" id="host-version"></p>
+      </div>
+      <nav class="toolbar">
+        <a href="./">← Portal</a>
+        <a href="status">Status</a>
+      </nav>
+    </header>
+
+    <!-- Filled by js/updates.js from health.json -->
+    <section class="panel" id="health" hidden></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Updates</h2>
+        <span class="muted" id="checked-at"></span>
+        <button type="button" class="small" data-action="check" data-app="all">Check now</button>
+      </div>
+      <div id="apps"><p class="message">Loading…</p></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Services</h2>
+        <button type="button" class="small" id="edit-page">Page settings</button>
+        <button type="button" class="small primary" id="add-service">Add service</button>
+      </div>
+      <p class="muted hint">Drag to reorder, or drop onto another group to move it there. Changes are saved right away.</p>
+      <div id="editor"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>History</h2>
+        <select id="history-filter" aria-label="Filter history by app"><option value="">All apps</option></select>
+      </div>
+      <div id="history"></div>
+    </section>
+  </main>
+
+  <dialog id="service-dialog">
+    <form method="dialog" id="service-form">
+      <h2 id="service-dialog-title">Service</h2>
+      <div class="form-grid">
+        <label>Name <input name="name" required></label>
+        <label>Group <input name="group" list="group-names"></label>
+        <label class="wide">Description <input name="desc"></label>
+        <label>Port <input name="port" type="number" min="1" max="65535"></label>
+        <label>or URL <input name="url" placeholder="https://… or nas.local:5000"></label>
+        <label>Icon <span class="icon-input"><span class="icon" id="icon-preview"></span><input name="icon" placeholder="paperless-ngx, lucide:server, 📄"></span></label>
+        <label>App <select name="app" id="app-select"><option value="">— none —</option></select></label>
+        <label class="check"><input type="checkbox" name="newTab"> Open in new tab</label>
+        <label class="check"><input type="checkbox" name="hidden"> Hidden</label>
+      </div>
+      <details>
+        <summary>Advanced</summary>
+        <div class="form-grid">
+          <label>Host <input name="host" placeholder="current host"></label>
+          <label>Protocol <input name="protocol" placeholder="current protocol"></label>
+          <label>Path <input name="path" placeholder="/"></label>
+        </div>
+      </details>
+      <p class="message error" id="service-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="danger" id="delete-service">Delete</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+    <datalist id="group-names"></datalist>
+  </dialog>
+
+  <dialog id="page-dialog">
+    <form method="dialog" id="page-form">
+      <h2>Page settings</h2>
+      <div class="form-grid">
+        <label>Title <input name="title"></label>
+        <label>Subtitle <input name="subtitle"></label>
+        <label>Title image <input name="titleImage" placeholder="logo URL, data/logo.png or icon"></label>
+        <label>Image height <input name="titleImageSize" placeholder="40 or 3rem"></label>
+        <label class="check"><input type="checkbox" name="statusCheck"> Show status dots</label>
+      </div>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="logs-dialog">
+    <h2 id="logs-title">Logs</h2>
+    <pre class="log-output" id="logs-output"></pre>
+    <form method="dialog" class="dialog-actions"><span class="spacer"></span><button class="primary">Close</button></form>
+  </dialog>
+</body>
+</html>
