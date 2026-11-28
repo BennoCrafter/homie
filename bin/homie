@@ -2,7 +2,6 @@
 """homie: run a home server's compose apps, keep them updated, backed up and watched."""
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import checks  # noqa: E402
 import gitops  # noqa: E402
 from common import (  # noqa: E402
-    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, SETUP_DIR, TZ, VERSION,
+    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, SETUP_DIR, STABLE_DIR, TZ, VERSION,
     ok, wait_docker as docker_up,
 )
 from compose import apps, compose, compose_file, containers  # noqa: E402
@@ -23,8 +22,7 @@ from report import (  # noqa: E402
 )
 
 BACKUP_KEEP_DAYS = 14
-# Brew installs into a versioned Cellar folder; opt/homie always points at the current one
-PORTAL_DIR = Path(re.sub(r"/Cellar/homie/[^/]+/", "/opt/homie/", str(SETUP_DIR))) / "portal"
+PORTAL_DIR = STABLE_DIR / "portal"
 SKILL_DIR = Path.home() / ".claude/skills/homie"
 os.environ["TZ"] = TZ
 os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + os.environ.get("PATH", "")
@@ -257,6 +255,7 @@ def watch():
         state[item["name"]] = seen
     write_json(STATE_DIR / "watch.json", state)
     # Hand edits to compose files land in git too
+    gitops.ignore_nested_repos()
     changed = gitops.changed_files()
     if changed:
         gitops.commit("Changes: " + ", ".join(sorted({f.split("/", 1)[0] for f in changed})))
@@ -379,7 +378,7 @@ services:
 
 
 def skill_install():
-    source = PORTAL_DIR.parent / "skill"  # stable across brew upgrades
+    source = STABLE_DIR / "skill"
     SKILL_DIR.parent.mkdir(parents=True, exist_ok=True)
     if SKILL_DIR.is_symlink() or SKILL_DIR.is_file():
         SKILL_DIR.unlink()

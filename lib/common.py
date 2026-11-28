@@ -1,6 +1,7 @@
 """Shared helpers and config, imported by bin/homie, setup.py and every step. macOS only."""
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,9 @@ from pathlib import Path
 
 SETUP_DIR = Path(__file__).resolve().parent.parent
 VERSION = (SETUP_DIR / "VERSION").read_text().strip()
+# Brew installs into a versioned Cellar folder that goes away on upgrade; opt/homie always points at
+# the current one, so anything that outlives this run (LaunchAgents, the portal mount) uses this
+STABLE_DIR = Path(re.sub(r"/Cellar/homie/[^/]+/", "/opt/homie/", str(SETUP_DIR)))
 
 # The server folder: homie.toml, apps/, data/, backups/
 SRV_ROOT = Path(os.environ.get("HOMIE_ROOT", "~/srv")).expanduser()
