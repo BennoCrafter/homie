@@ -11,9 +11,11 @@ GITIGNORE = """# managed by homie: secrets and data never go into git
 .env
 *.env
 !*.env.example
+*.bak
 .DS_Store
 export/
 consume/
+# apps that are git repos of their own (added automatically)
 """
 
 
@@ -33,10 +35,21 @@ def ensure_repo():
     commit("Start tracking apps with homie")
 
 
+def ignore_nested_repos():
+    """An app folder that is its own git clone stays out of this repo (it has its own history)."""
+    ignore = APPS_DIR / ".gitignore"
+    lines = ignore.read_text().splitlines() if ignore.exists() else []
+    nested = [f"/{d.name}/" for d in sorted(APPS_DIR.iterdir()) if (d / ".git").exists()]
+    missing = [entry for entry in nested if entry not in lines]
+    if missing:
+        ignore.write_text("\n".join([*lines, *missing]) + "\n")
+
+
 def commit(message):
     """Commit whatever changed in apps/ (if anything) and push when a remote is configured."""
     if not (APPS_DIR / ".git").exists():
         return False
+    ignore_nested_repos()
     git("add", "-A")
     if git("diff", "--cached", "--quiet").returncode == 0:
         return False
