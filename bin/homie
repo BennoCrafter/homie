@@ -2,6 +2,7 @@
 """homie: run a home server's compose apps, keep them updated, backed up and watched."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -408,13 +409,19 @@ def portal_install(force):
         ok(f"{compose_path} exists (use --force to rewrite it)")
         return
     compose_path.parent.mkdir(parents=True, exist_ok=True)
+    # A bind mount pins the folder a symlink pointed to when the container started, and brew deletes
+    # the old version folder on upgrade. Mount brew's opt/ and Cellar/homie/ at their own paths instead,
+    # so the relative opt/homie -> ../Cellar/homie/<version> link resolves inside the container on every request.
+    brew = re.match(r"(.*)/opt/homie/", f"{STABLE_DIR}/")
+    mounts = [f"{brew[1]}/opt", f"{brew[1]}/Cellar/homie"] if brew else [str(PORTAL_DIR)]
+    volumes = "".join(f"      - {m}:{m}:ro\n" for m in mounts)
     compose_path.write_text(f"""# Written by `homie portal install`: serves the portal bundled with homie.
 services:
   portal:
     image: docker.io/library/python:3-alpine
     restart: unless-stopped
     init: true
-    command: ["python", "/portal/server.py"]
+    command: ["python", "{PORTAL_DIR}/server.py"]
     environment:
       - PORT=80
       - DATA_DIR=/data
@@ -425,8 +432,7 @@ services:
     ports:
       - "80:80"
     volumes:
-      - {PORTAL_DIR}:/portal:ro
-      - ${{DATA}}:/data
+{volumes}      - ${{DATA}}:/data
 """)
     gitops.commit("Portal: serve the version bundled with homie")
     ok(f"Wrote {compose_path}; start it with `homie up portal`")
