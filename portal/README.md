@@ -9,7 +9,7 @@ homie up portal
 A tiny Python server (`server.py`, stdlib only) serves the app from `html/` and your data from `~/srv/data/portal`. `homie self-update` updates it together with homie.
 
 ## Configure
-Edit `config.json` in the data folder. Open pages pick up changes automatically. 
+Use `/admin`, or edit `config.json` in the data folder. Open pages pick up changes automatically. 
 
 ```json
 {
@@ -39,7 +39,7 @@ Edit `config.json` in the data folder. Open pages pick up changes automatically.
 Top-level `titleImage` shows an image next to the title (a logo URL, a file in the data folder like `"data/logo.png"`, or any value an `icon` accepts — see below). `titleImageSize` sets its height: a number in pixels (`40`) or any CSS length (`"3rem"`); default 2.5rem. Top-level `statusCheck: false` hides the green/red reachability dot.
 
 ### Status
-`/status` shows whether each service answers, `/api/status` returns the same as JSON (`checkedAt`, `summary` with `total`/`up`/`down`, and per service `name`, `group`, `url`, `status` `"up"`/`"down"`, `httpStatus`, `latencyMs`, `error`); `/api/status?i=<n>` returns only the n-th visible service, which `/status` uses to fill in each row as soon as it answers. The server makes the checks itself; any HTTP response counts as up. Port-based services are checked on `STATUS_HOST` (set to the Docker host in `docker-compose.yml`), otherwise on the host the portal was opened with.
+`/status` shows whether each service answers, `/api/status` returns the same as JSON (`checkedAt`, `summary` with `total`/`up`/`down`, and per service `name`, `group`, `url`, `status` `"up"`/`"down"`, `httpStatus`, `latencyMs`, `error`); `/api/status?i=<n>` returns only the n-th visible service, which `/status` uses to fill in each row as soon as it answers. The server makes the checks itself; any HTTP response counts as up. Port-based services are checked on `STATUS_HOST` (set to the Docker host by `homie portal install`), otherwise on the host the portal was opened with.
 
 ### Admin
 `/admin` edits the portal and shows what runs on the host:
