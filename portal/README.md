@@ -1,14 +1,12 @@
 # portal
-Quick overview for local ports in one place.
+Quick overview for local ports in one place, plus `/admin` to edit it and manage updates. Ships with homie.
 
 ## Run
 ```sh
-docker compose up -d
+homie portal install   # writes ~/srv/apps/portal/compose.yml
+homie up portal
 ```
-A tiny Python server (`server.py`, stdlib only) serves the app from `html/` and your data from a separate folder.
-
-## Data
-Code and data are kept apart. Change location of data in `docker-compose.yml`
+A tiny Python server (`server.py`, stdlib only) serves the app from `html/` and your data from `~/srv/data/portal`. `homie self-update` updates it together with homie.
 
 ## Configure
 Edit `config.json` in the data folder. Open pages pick up changes automatically. 
@@ -49,7 +47,7 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 - **Updates**: per app the installed and latest version, Update / Restart / Stop / Logs buttons, the nightly Auto toggle and *Check now*.
 - **Health** and **History**: what `homie` on the host last reported.
 
-The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; [homie](https://github.com/BennoCrafter/homie) on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
+The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
 
 ### Icons
 - App logos from [dashboard-icons](https://dashboardicons.com): `"paperless-ngx"`, `"jellyfin"`, `"home-assistant"`, …
