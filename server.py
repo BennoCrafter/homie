@@ -10,7 +10,8 @@ Everything is sent with `Cache-Control: no-cache`, so edits show up without a
 hard refresh. Standard library only.
 
 /status is a page showing whether each service answers; /api/status returns the
-same as JSON. The checks run here on the server, not in the browser.
+same as JSON, /api/status?i=<n> just the n-th visible service. The checks run
+here on the server, not in the browser.
 
 Updates: the portal has no Docker access. POST /api/update/<app> drops a file in
 DATA_DIR/requests/, which the host's `srv process-requests` picks up; it writes
@@ -38,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 HTML_DIR = os.path.join(APP_DIR, "html")
@@ -106,7 +107,15 @@ class PortalHandler(SimpleHTTPRequestHandler):
             # Same host/protocol logic as serviceUrl() in html/js/portal.js, seen from the request.
             request_host = urlsplit("//" + self.headers.get("Host", "localhost")).hostname or "localhost"
             protocol = self.headers.get("X-Forwarded-Proto", "http")
-            status, body = 200, status_report(config, STATUS_HOST or request_host, protocol)
+            host = STATUS_HOST or request_host
+            index = parse_qs(urlsplit(self.path).query).get("i")
+            if index is None:
+                status, body = 200, status_report(config, host, protocol)
+            else:
+                # One service by its position among the visible ones, so /status can fill in row by row
+                status, body = 200, check_service(visible_services(config)[service_index(index[0])], host, protocol)
+        except IndexError:
+            status, body = 404, {"error": "no such service"}
         except (OSError, ValueError) as error:
             status, body = 500, {"error": f"Could not read config.json: {error}"}
         self.send_json(status, body)
@@ -166,8 +175,18 @@ def check_service(service: dict, host: str, protocol: str) -> dict:
     return {**result, "status": "up", "httpStatus": http_status, "latencyMs": latency, "error": None}
 
 
+def service_index(value: str) -> int:
+    if not value.isdigit():
+        raise IndexError(value)
+    return int(value)
+
+
+def visible_services(config: dict) -> list:
+    return [s for s in config.get("services", []) if not s.get("hidden")]
+
+
 def status_report(config: dict, host: str, protocol: str) -> dict:
-    services = [s for s in config.get("services", []) if not s.get("hidden")]
+    services = visible_services(config)
     with ThreadPoolExecutor(max_workers=max(1, min(16, len(services)))) as pool:
         results = list(pool.map(lambda service: check_service(service, host, protocol), services))
     up = sum(result["status"] == "up" for result in results)
