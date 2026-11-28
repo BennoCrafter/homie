@@ -36,6 +36,14 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("<key>Weekday</key><integer>0</integer>", weekly)
 
 
+class VersionCompareTest(unittest.TestCase):
+    def test_is_newer(self):
+        self.assertTrue(homie.is_newer("0.1.10", "0.1.9"))
+        self.assertFalse(homie.is_newer("0.1.1", "0.1.4"))
+        self.assertFalse(homie.is_newer("0.1.4", "0.1.4"))
+        self.assertFalse(homie.is_newer(None, "0.1.4"))
+
+
 class DaemonTest(unittest.TestCase):
     def test_due(self):
         import time

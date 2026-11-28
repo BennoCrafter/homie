@@ -99,7 +99,7 @@ function renderHealth() {
   const box = $("#health");
   box.hidden = !health;
   if (!health) return;
-  const newer = health.latestVersion && health.latestVersion !== health.version;
+  const newer = isNewer(health.latestVersion, health.version);
   $("#host-version").textContent = `homie ${health.version || "?"}${newer ? ` · ${health.latestVersion} available` : ""}`;
   box.innerHTML = `
     <div class="panel-head">
@@ -121,6 +121,17 @@ function renderHealth() {
         )
         .join("")}
     </ul>`;
+}
+
+/** "0.1.10" > "0.1.9"; a missing version is never newer. */
+function isNewer(version, than) {
+  if (!version || !than) return false;
+  const a = version.split(".").map(Number);
+  const b = than.split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return false;
 }
 
 function renderApps() {

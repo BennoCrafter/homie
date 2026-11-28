@@ -79,6 +79,14 @@ def for_each(target, *args):
     return good
 
 
+def is_newer(version, than):
+    """"0.1.10" > "0.1.9"; a missing or malformed version is never newer."""
+    try:
+        return tuple(map(int, version.split("."))) > tuple(map(int, than.split(".")))
+    except (AttributeError, ValueError):
+        return False
+
+
 def require_app(name):
     if name not in apps():
         sys.exit(f"Unknown app {name!r}. Apps: {', '.join(apps()) or 'none'}")
@@ -118,7 +126,7 @@ def check(target=""):
         latest = checks.latest_homie()
         if latest:
             write_json(STATE_DIR / "latest.json", {"version": latest, "at": int(time.time())})
-            if latest != VERSION:
+            if is_newer(latest, VERSION):
                 print(f"homie {latest} is available (you have {VERSION}): homie self-update")
     log(target or "all", "check", "ok")
     if newly:
@@ -330,7 +338,7 @@ def doctor(as_json):
             print(f"{mark} {item['name']:<16} {item['detail']}")
             if item["hint"]:
                 print(f"  {'':<16} → {item['hint']}")
-        print(f"\nhomie {VERSION}" + (f" ({latest} available: homie self-update)" if latest and latest != VERSION else ""))
+        print(f"\nhomie {VERSION}" + (f" ({latest} available: homie self-update)" if is_newer(latest, VERSION) else ""))
     return all(item["ok"] for item in results)
 
 
