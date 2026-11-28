@@ -36,6 +36,16 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("<key>Weekday</key><integer>0</integer>", weekly)
 
 
+class DaemonTest(unittest.TestCase):
+    def test_due(self):
+        import time
+        sunday = time.strptime("2026-11-29 05:30", "%Y-%m-%d %H:%M")
+        self.assertTrue(homie.due("05:30", sunday))
+        self.assertTrue(homie.due("sun 05:30", sunday))
+        self.assertFalse(homie.due("mon 05:30", sunday))
+        self.assertFalse(homie.due("05:31", sunday))
+
+
 class RequestsTest(unittest.TestCase):
     def test_only_known_actions_and_apps(self):
         requests = Path(homie.REQUESTS_DIR)

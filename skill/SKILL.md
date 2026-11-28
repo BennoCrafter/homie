@@ -47,4 +47,4 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
 - Don't run `homie down` without an app name: it stops every app, including the portal.
 - Don't delete anything under `~/srv/data` or `~/srv/backups` without the user's explicit OK.
 - Don't print or commit `.env` contents or `ha_token_file`.
-- Don't edit LaunchAgents by hand; change `[schedule]` in homie.toml and run `homie setup jobs`.
+- Don't edit LaunchAgents by hand; change `[schedule]` in homie.toml and run `homie setup jobs` (restarts `homie daemon`). Job output is in `~/Library/Logs/<job>.log`.

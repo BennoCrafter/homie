@@ -36,12 +36,12 @@ homie portal install && homie up
 
 ## Background jobs
 
-`homie setup jobs` installs a LaunchAgent per job; times come from `[schedule]` in homie.toml.
+`homie setup jobs` installs a single LaunchAgent (one "homie" entry in Login Items) running `homie daemon`. The daemon starts each job as its own `homie <job>` process, logging to `~/Library/Logs/<job>.log`; times come from `[schedule]` in homie.toml (run `homie setup jobs` again after changing them).
 
 | Job | When | Does |
 |---|---|---|
-| up | at login | start all apps |
-| requests | when the portal asks | handle Update / Restart / Stop / Logs / Check buttons |
+| up | when the daemon starts (login) | start all apps |
+| process-requests | within 2 s of a portal button | Update / Restart / Stop / Logs / Check |
 | backup, offsite | nightly | local backups, then the offsite copy |
 | auto-update | nightly | update apps with *Auto* on in the portal |
 | check | nightly | look for new versions |

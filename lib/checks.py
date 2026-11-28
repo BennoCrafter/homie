@@ -13,7 +13,7 @@ from report import STATE_DIR, read_json
 
 RELEASES_URL = "https://api.github.com/repos/BennoCrafter/homie/releases/latest"
 VERSION_LABEL = "org.opencontainers.image.version"
-JOBS = ("up", "requests", "backup", "offsite", "auto-update", "check", "prune", "watch")
+DAEMON = f"{AGENT_PREFIX}daemon"
 
 
 def docker_json(*args):
@@ -142,8 +142,9 @@ def health_checks():
     ))
 
     uid = os.getuid()
-    missing = [job for job in JOBS if subprocess.run(["launchctl", "print", f"gui/{uid}/{AGENT_PREFIX}{job}"], capture_output=True).returncode != 0]
-    results.append(check("Jobs", not missing, f"not loaded: {', '.join(missing)}" if missing else f"{len(JOBS)} loaded", "Run `homie setup jobs`"))
+    loaded = subprocess.run(["launchctl", "print", f"gui/{uid}/{DAEMON}"], capture_output=True, text=True)
+    running = loaded.returncode == 0 and "state = running" in loaded.stdout
+    results.append(check("Daemon", running, "running" if running else "not running", "Run `homie setup jobs`"))
 
     if notify["ha_url"]:
         try:

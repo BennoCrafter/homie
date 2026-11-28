@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import checks  # noqa: E402
 import gitops  # noqa: E402
 from common import (  # noqa: E402
-    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, SETUP_DIR, STABLE_DIR, TZ, VERSION,
-    ok, wait_docker as docker_up,
+    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
+    VERSION, ok, wait_docker as docker_up,
 )
 from compose import apps, compose, compose_file, containers  # noqa: E402
 from report import (  # noqa: E402
@@ -50,6 +50,7 @@ Safety
   prune                 Remove unused images
   doctor  [--json]      Check everything, with hints how to fix
   watch                 Health check + Home Assistant alerts (every few minutes)
+  daemon                Run all jobs on their schedule (the one LaunchAgent homie installs)
 
 Setup
   init                  Create {CONFIG_PATH}, folders and the apps git repo
@@ -261,6 +262,60 @@ def watch():
         gitops.commit("Changes: " + ", ".join(sorted({f.split("/", 1)[0] for f in changed})))
 
 
+# ---- Daemon ----
+
+DAEMON_POLL_S = 2
+LOG_DIR = Path.home() / "Library/Logs"
+
+
+def due(when, now):
+    """Is "HH:MM" or "sun 05:30" this minute?"""
+    *day, clock = when.split()
+    weekday_ok = not day or time.strftime("%a", now).lower() == day[0][:3].lower()
+    return weekday_ok and time.strftime("%H:%M", now) == clock
+
+
+def daemon():
+    """One process instead of a LaunchAgent per job: starts apps, handles portal requests and runs
+    each job at its [schedule] time. Jobs run as `homie <job>` subprocesses, logging to ~/Library/Logs/<job>.log,
+    so a stuck or crashing job never takes the others down."""
+    schedule = CONFIG["schedule"]
+    timed = {job: schedule[key] for job, key in
+             (("backup", "backup"), ("offsite", "offsite"), ("auto-update", "auto_update"), ("check", "check"), ("prune", "prune"))}
+    running = {}
+    last_run = read_json(STATE_DIR / "daemon.json", {})  # job -> "YYYY-MM-DD HH:MM", so a restart doesn't repeat a job
+
+    def start(job):
+        if job in running and running[job].poll() is None:
+            return
+        log_file = open(LOG_DIR / f"{job}.log", "a")
+        log_file.write(f"\n── {time.strftime('%Y-%m-%d %H:%M:%S')} homie {job}\n")
+        log_file.flush()
+        running[job] = subprocess.Popen([str(HOMIE_BIN), job], stdout=log_file, stderr=subprocess.STDOUT)
+
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    start("up")
+    next_watch = time.time() + 60
+    while True:
+        now = time.localtime()
+        minute = time.strftime("%Y-%m-%d %H:%M", now)
+        for job, when in timed.items():
+            if due(when, now) and last_run.get(job) != minute:
+                last_run[job] = minute
+                write_json(STATE_DIR / "daemon.json", last_run)
+                start(job)
+        if time.time() >= next_watch:
+            next_watch = time.time() + schedule["watch_minutes"] * 60
+            start("watch")
+        if REQUESTS_DIR.is_dir() and any(REQUESTS_DIR.iterdir()):
+            start("process-requests")
+        # After `homie self-update` exit once idle; launchd starts the new version
+        if (STABLE_DIR / "VERSION").read_text().strip() != VERSION and all(p.poll() is not None for p in running.values()):
+            print(f"homie {VERSION} replaced on disk, restarting", flush=True)
+            return
+        time.sleep(DAEMON_POLL_S)
+
+
 def doctor(as_json):
     results = checks.health_checks()
     latest = read_json(STATE_DIR / "latest.json", {}).get("version")
@@ -436,6 +491,8 @@ def main(argv):
         return 0 if doctor(as_json) else 1
     elif cmd == "watch":
         watch()
+    elif cmd == "daemon":
+        daemon()
     elif cmd == "process-requests":
         wait_docker(); process_requests()
     elif cmd == "init":
