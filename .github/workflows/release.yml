@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0  # the tag is needed below
 
       - name: Check VERSION matches the tag
         run: test "v$(git show "$GITHUB_REF_NAME:VERSION")" = "$GITHUB_REF_NAME"
