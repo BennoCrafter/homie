@@ -1,96 +1,201 @@
 #!/usr/bin/env python3
-"""srv — manage compose apps in srv/apps/<app>, with data in srv/data/<app>"""
+"""homie: run a home server's compose apps, keep them updated, backed up and watched."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-SETUP_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SETUP_DIR))
-import config  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import checks  # noqa: E402
+import gitops  # noqa: E402
+from common import (  # noqa: E402
+    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, SETUP_DIR, TZ, VERSION,
+    ok, wait_docker as docker_up,
+)
+from compose import apps, compose, compose_file, containers  # noqa: E402
+from report import (  # noqa: E402
+    AUTO_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
+    locked, log, notify, read_json, set_status, write_json,
+)
 
-SRV_ROOT = Path(getattr(config, "SRV_ROOT", "~/srv")).expanduser()
-TZ = getattr(config, "TZ", "Europe/Berlin")
-APPS_DIR = SRV_ROOT / "apps"
-DATA_DIR = SRV_ROOT / "data"
-BACKUP_DIR = SRV_ROOT / "backups"
 BACKUP_KEEP_DAYS = 14
-# The portal (no Docker access) asks for updates by writing here; see process_requests()
-PORTAL_DATA = DATA_DIR / "portal"
-REQUESTS_DIR = PORTAL_DATA / "requests"
+# Brew installs into a versioned Cellar folder; opt/homie always points at the current one
+PORTAL_DIR = Path(str(SETUP_DIR).replace(f"/Cellar/homie/{VERSION}/", "/opt/homie/")) / "portal"
+SKILL_DIR = Path.home() / ".claude/skills/homie"
 os.environ["TZ"] = TZ
 os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + os.environ.get("PATH", "")
 
-USAGE = f"""Usage: srv <command> [app]
+USAGE = f"""homie {VERSION} — home server apps in {APPS_DIR}, data in {DATA_DIR}
 
-  list              List apps in {APPS_DIR}
-  up      [app]     Start one app, or all
-  down    [app]     Stop one app, or all
-  restart [app]     Restart one app, or all
-  update  [app]     Pull new images and recreate
-  ps                Running containers
-  logs    <app>     Follow logs
-  new     <app>     Create apps/<app>/compose.yml and data/<app>/
-  prune             Remove unused images
-  backup  [app]     Run apps/<app>/backup.sh into {BACKUP_DIR}/<app>, keep {BACKUP_KEEP_DAYS} days
-  process-requests  Update apps the portal asked for (run by a LaunchAgent)
-  auto-update       Update apps with auto-update enabled in the portal (nightly)
-  setup   [step..]  Re-run setup steps (e.g. 'srv setup power')
+Apps
+  list                  List apps
+  status [--json]       Apps with containers, version, updates, last update and backup
+  up      [app]         Start one app, or all
+  down    [app]         Stop one app, or all
+  restart [app]         Restart one app, or all
+  logs    <app>         Follow logs
+  new     <app> [port]  Create apps/<app>/compose.yml, data/<app>/ and a portal entry
 
-In compose files use ${{DATA}} for the app's data folder and ${{TZ}} for the timezone.
+Updates
+  check   [app]         Look for newer images (no pull) and new homie releases
+  update  [app]         Pull new images and recreate
+  auto-update           Update apps with Auto enabled in the portal (nightly)
+  self-update           Upgrade homie via Homebrew and restart the portal
+
+Safety
+  backup  [app]         Run apps/<app>/backup.sh into {BACKUP_DIR}/<app>, keep {BACKUP_KEEP_DAYS} days
+  offsite               rclone backups, chosen data and .env files to [offsite] remote
+  prune                 Remove unused images
+  doctor  [--json]      Check everything, with hints how to fix
+  watch                 Health check + Home Assistant alerts (every few minutes)
+
+Setup
+  init                  Create {CONFIG_PATH}, folders and the apps git repo
+  setup   [step..]      Run setup steps (`homie setup --list`)
+  portal install [--force]   Write apps/portal/compose.yml serving the bundled portal
+  skill install         Install the agent skill into {SKILL_DIR}
+  process-requests      Handle buttons pressed in the portal (run by a LaunchAgent)
+
+Config: {CONFIG_PATH}. In compose files use ${{DATA}} for the app's data folder and ${{TZ}} for the timezone.
 """
-
-COMPOSE_NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
-
-
-def compose_file(d):
-    for name in COMPOSE_NAMES:
-        f = d / name
-        if f.is_file():
-            return f
-    return None
-
-
-def apps():
-    if not APPS_DIR.is_dir():
-        return
-    for d in sorted(APPS_DIR.iterdir()):
-        if d.is_dir() and compose_file(d):
-            yield d.name
-
-
 def wait_docker():
-    for i in range(150):
-        if subprocess.run(["docker", "info"], capture_output=True).returncode == 0:
-            return
-        if i == 0:
-            subprocess.run(["open", "-ga", "OrbStack"], capture_output=True)
-        time.sleep(2)
-    print("Docker engine not available (is OrbStack running?)", file=sys.stderr)
-    sys.exit(1)
+    if not docker_up():
+        sys.exit("Docker engine not available (is OrbStack running?)")
 
 
-def run(name, *args):
-    d = APPS_DIR / name
-    f = compose_file(d)
-    if not f:
-        print(f"No compose file in {d}", file=sys.stderr)
-        return False
-    (DATA_DIR / name).mkdir(parents=True, exist_ok=True)
-    print(f"── {name}: docker compose {' '.join(args)}")
-    env = {**os.environ, "DATA": str(DATA_DIR / name)}
-    return subprocess.run(["docker", "compose", "-f", str(f), *args], cwd=d, env=env).returncode == 0
+REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update")
 
 
 def for_each(target, *args):
-    if target:
-        run(target, *args)
-    else:
-        for a in apps():
-            if not run(a, *args):
-                print(f"!! {a} failed", file=sys.stderr)
+    good = True
+    for app in [target] if target else apps():
+        if not compose(app, *args):
+            print(f"!! {app} failed", file=sys.stderr)
+            good = False
+    return good
+
+
+def require_app(name):
+    if name not in apps():
+        sys.exit(f"Unknown app {name!r}. Apps: {', '.join(apps()) or 'none'}")
+
+
+# ---- Updates ----
+
+
+def update(name):
+    """Pull and recreate one app, recording the result for the portal."""
+    before = checks.installed_version(name)
+    set_status(name, state="running", at=int(time.time()))
+    good, output = compose(name, "pull", capture=True)
+    if good:
+        good, more = compose(name, "up", "-d", "--remove-orphans", capture=True)
+        output += more
+    set_status(name, state="ok" if good else "failed", at=int(time.time()), **(checks.check_app(name) if good else {}))
+    after = checks.installed_version(name) if good else None
+    log(name, "update", "ok" if good else "failed", **{"from": before, "to": after}, output="" if good else output)
+    if not good:
+        notify(f"Update of {name} failed", output.strip().splitlines()[-1] if output.strip() else "see /admin", push=True)
+    return good
+
+
+def check(target=""):
+    names = [target] if target else apps()
+    before = read_json(STATUS_PATH, {})
+    newly = []
+    for name in names:
+        result = checks.check_app(name)
+        set_status(name, **result)
+        print(f"{name:<24} {result['version'] or '?':<16} {'→ ' + (result['latest'] or 'newer image') if result['updateAvailable'] else 'up to date'}")
+        if result["updateAvailable"] and not before.get(name, {}).get("updateAvailable"):
+            newly.append(name)
+    if not target:
+        drop_gone_apps()
+        latest = checks.latest_homie()
+        if latest:
+            write_json(STATE_DIR / "latest.json", {"version": latest, "at": int(time.time())})
+            if latest != VERSION:
+                print(f"homie {latest} is available (you have {VERSION}): homie self-update")
+    log(target or "all", "check", "ok")
+    if newly:
+        notify("Updates available", ", ".join(newly))
+
+
+def drop_gone_apps():
+    """Apps whose folder was removed drop out of the portal."""
+    with locked():
+        status = read_json(STATUS_PATH, {})
+        for gone in set(status) - set(apps()):
+            status.pop(gone)
+        write_json(STATUS_PATH, status)
+
+
+def auto_update():
+    wanted = read_json(AUTO_PATH, [])
+    for name in sorted(set(apps()) & set(wanted if isinstance(wanted, list) else [])):
+        update(name)
+
+
+def self_update():
+    subprocess.run(["brew", "update", "--quiet"])
+    good = subprocess.run(["brew", "upgrade", "homie"]).returncode == 0
+    if good and "portal" in apps():
+        compose("portal", "up", "-d", "--force-recreate")  # remount the new portal files
+    version = subprocess.run(["homie", "--version"], capture_output=True, text=True).stdout.strip()
+    log("homie", "self-update", "ok" if good else "failed", **{"from": VERSION, "to": version or None})
+    return good
+
+
+# ---- Requests from the portal ----
+
+
+def process_requests():
+    """Handle requests/<action>@<app> files until none are left (more may arrive while we work)."""
+    known = set(apps())
+    while REQUESTS_DIR.is_dir() and (files := sorted(REQUESTS_DIR.glob("*"))):
+        for file in files:
+            file.unlink(missing_ok=True)
+            # Request files come from the LAN-facing portal: only known actions and app names are used
+            action, _, target = file.name.rpartition("@")
+            action = action or "update"  # bare app name: request from an older portal
+            allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"))
+            if action not in REQUEST_ACTIONS or not allowed:
+                print(f"!! ignoring request {file.name!r}", file=sys.stderr)
+                continue
+            handle(action, target)
+
+
+def handle(action, app):
+    if action == "update":
+        update(app)
+    elif action == "check":
+        check("" if app == "all" else app)
+    elif action == "self-update":
+        self_update()
+    elif action == "logs":
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        started = int(time.time())
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(compose_file(app)), "logs", "--tail", "300", "--no-color", "--timestamps"],
+            cwd=APPS_DIR / app, capture_output=True, text=True,
+            env={**os.environ, "DATA": str(DATA_DIR / app)},
+        )
+        (LOGS_DIR / f"{app}.log").write_text(f"{started}\n{result.stdout}{result.stderr}")
+    else:  # restart, stop, start
+        args = {"restart": ["restart"], "stop": ["stop"], "start": ["up", "-d"]}[action]
+        good, output = compose(app, *args, capture=True)
+        # watch doesn't alert about apps stopped on purpose
+        stopped = set(read_json(STATE_DIR / "stopped.json", []))
+        stopped = stopped | {app} if action == "stop" and good else stopped - {app}
+        write_json(STATE_DIR / "stopped.json", sorted(stopped))
+        set_status(app, running=action != "stop")
+        log(app, action, "ok" if good else "failed", output="" if good else output)
+
+
+# ---- Backups ----
 
 
 def backup(name):
@@ -110,51 +215,113 @@ def backup(name):
     return True
 
 
-def update(name):
-    """Pull and recreate one app, recording the result for the portal to show."""
-    status_file = PORTAL_DATA / "updates.json"
-
-    def record(state):
-        try:
-            status = json.loads(status_file.read_text())
-        except (OSError, ValueError):
-            status = {}
-        status[name] = {"state": state, "at": int(time.time())}
-        tmp = status_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(status, indent=2))
-        tmp.replace(status_file)
-
-    record("running")
-    good = run(name, "pull") and run(name, "up", "-d", "--remove-orphans")
-    record("ok" if good else "failed")
-    return good
-
-
-def process_requests():
-    # Request files come from the LAN-facing portal: only their names are used, and only if they are a known app
-    known = set(apps())
-    for f in sorted(REQUESTS_DIR.glob("*")) if REQUESTS_DIR.is_dir() else []:
-        f.unlink()
-        if f.name in known:
-            update(f.name)
-        else:
-            print(f"!! ignoring request for unknown app {f.name!r}", file=sys.stderr)
+def offsite():
+    remote = CONFIG["offsite"]["remote"].rstrip("/")
+    if not remote:
+        print("Offsite backup is off: set [offsite] remote in homie.toml (see `rclone config`).")
+        return True
+    if not shutil.which("rclone"):
+        notify("Offsite backup failed", "rclone is not installed: brew install rclone", push=True)
+        return False
+    jobs = [
+        ["sync", str(BACKUP_DIR), f"{remote}/backups"],
+        ["sync", str(APPS_DIR), f"{remote}/env", "--include", ".env", "--include", "*.env"],
+        *[["sync", str(DATA_DIR / folder), f"{remote}/data/{folder}"] for folder in CONFIG["offsite"]["data"]],
+    ]
+    failed = [job[2] for job in jobs if subprocess.run(["rclone", *job, "--fast-list"]).returncode != 0]
+    if failed:
+        notify("Offsite backup failed", ", ".join(failed), push=True)
+        return False
+    write_json(STATE_DIR / "offsite.json", {"at": int(time.time()), "remote": remote})
+    return True
 
 
-def auto_update():
-    try:
-        wanted = json.loads((PORTAL_DATA / "autoupdate.json").read_text())
-    except (OSError, ValueError):
+# ---- Health ----
+
+
+def watch():
+    """Write health.json, alert on problems seen twice in a row (so blips don't page you) and on recovery."""
+    report = checks.health_report()
+    write_json(HEALTH_PATH, report)
+    state = read_json(STATE_DIR / "watch.json", {})
+    for item in report["checks"]:
+        seen = state.get(item["name"], {"fails": 0, "alerted": False})
+        seen["fails"] = 0 if item["ok"] else seen["fails"] + 1
+        if seen["fails"] == 2 and not seen["alerted"]:
+            notify(f"{item['name']}: problem", f"{item['detail']}. {item['hint']}".strip(), push=True)
+            seen["alerted"] = True
+        elif item["ok"] and seen["alerted"]:
+            notify(f"{item['name']}: OK again", item["detail"])
+            seen["alerted"] = False
+        state[item["name"]] = seen
+    write_json(STATE_DIR / "watch.json", state)
+    # Hand edits to compose files land in git too
+    changed = gitops.changed_files()
+    if changed:
+        gitops.commit("Changes: " + ", ".join(sorted({f.split("/", 1)[0] for f in changed})))
+
+
+def doctor(as_json):
+    results = checks.health_checks()
+    latest = read_json(STATE_DIR / "latest.json", {}).get("version")
+    if as_json:
+        print(json.dumps({"version": VERSION, "latestVersion": latest, "checks": results}, indent=2))
+    else:
+        for item in results:
+            mark = "\033[1;32m✓\033[0m" if item["ok"] else "\033[1;31m✗\033[0m"
+            print(f"{mark} {item['name']:<16} {item['detail']}")
+            if item["hint"]:
+                print(f"  {'':<16} → {item['hint']}")
+        print(f"\nhomie {VERSION}" + (f" ({latest} available: homie self-update)" if latest and latest != VERSION else ""))
+    return all(item["ok"] for item in results)
+
+
+def status(as_json):
+    saved = read_json(STATUS_PATH, {})
+    auto = read_json(AUTO_PATH, [])
+    rows = []
+    for app in apps():
+        states = containers(app)
+        info = saved.get(app, {})
+        age = checks.newest_file_age_hours(BACKUP_DIR / app)
+        rows.append({
+            "app": app,
+            "containers": f"{sum(c.get('State') == 'running' for c in states)}/{len(states)}",
+            "version": info.get("version"),
+            "latest": info.get("latest"),
+            "updateAvailable": info.get("updateAvailable", False),
+            "lastUpdate": info.get("at"),
+            "lastUpdateState": info.get("state"),
+            "auto": app in auto,
+            "backupAgeHours": round(age, 1) if age is not None else None,
+        })
+    if as_json:
+        print(json.dumps(rows, indent=2))
         return
-    for name in sorted(set(apps()) & set(wanted if isinstance(wanted, list) else [])):
-        update(name)
+    print(f"{'APP':<24} {'UP':<5} {'VERSION':<16} {'UPDATE':<16} {'LAST UPDATE':<18} BACKUP")
+    for r in rows:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["lastUpdate"])) if r["lastUpdate"] else "-"
+        update_col = ("→ " + (r["latest"] or "new image")) if r["updateAvailable"] else "-"
+        backup_col = f"{r['backupAgeHours']:.0f}h ago" if r["backupAgeHours"] is not None else "-"
+        print(f"{r['app']:<24} {r['containers']:<5} {(r['version'] or '?')[:16]:<16} {update_col[:16]:<16} {when:<18} {backup_col}")
 
 
-def new_app(name):
+# ---- Setup ----
+
+
+def init():
+    for folder in (APPS_DIR, DATA_DIR, BACKUP_DIR, REQUESTS_DIR):
+        folder.mkdir(parents=True, exist_ok=True)
+    if not CONFIG_PATH.exists():
+        shutil.copyfile(CONFIG_EXAMPLE, CONFIG_PATH)
+        ok(f"Created {CONFIG_PATH}: edit it, then run `homie setup`")
+    gitops.ensure_repo()
+
+
+def new_app(name, port):
     d = APPS_DIR / name
     if d.exists():
-        print(f"{d} already exists", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(f"{d} already exists")
     d.mkdir(parents=True)
     (DATA_DIR / name).mkdir(parents=True, exist_ok=True)
     (d / "compose.yml").write_text(f"""services:
@@ -163,64 +330,136 @@ def new_app(name):
     container_name: {name}
     restart: unless-stopped
     ports:
-      - "8081:80"                  # host:container (reachable on your LAN)
+      - "{port}:80"                  # host:container (reachable on your LAN)
     volumes:
       - ${{DATA}}/html:/usr/share/nginx/html
     environment:
       - TZ=${{TZ}}
 """)
-    (d / ".env").write_text(f"DATA={DATA_DIR / name}\nTZ={TZ}\n")
+    portal_config = PORTAL_DATA / "config.json"
+    config = read_json(portal_config, None)
+    if config is not None:
+        config.setdefault("services", []).append({"name": name, "port": int(port), "app": name})
+        write_json(portal_config, config)
+        ok("Added to the portal")
+    gitops.commit(f"Add {name}")
     print(f"Created {d / 'compose.yml'} (data: {DATA_DIR / name})")
-    print(f"Edit it, then: srv up {name}")
+    print(f"Edit it, then: homie up {name}")
+
+
+def portal_install(force):
+    compose_path = APPS_DIR / "portal" / "compose.yml"
+    if compose_path.exists() and not force:
+        ok(f"{compose_path} exists (use --force to rewrite it)")
+        return
+    compose_path.parent.mkdir(parents=True, exist_ok=True)
+    compose_path.write_text(f"""# Written by `homie portal install`: serves the portal bundled with homie.
+services:
+  portal:
+    image: docker.io/library/python:3-alpine
+    restart: unless-stopped
+    init: true
+    command: ["python", "/portal/server.py"]
+    environment:
+      - PORT=80
+      - DATA_DIR=/data
+      # /status checks port-based services from inside the container, so reach them via the Docker host
+      - STATUS_HOST=host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "80:80"
+    volumes:
+      - {PORTAL_DIR}:/portal:ro
+      - ${{DATA}}:/data
+""")
+    gitops.commit("Portal: serve the version bundled with homie")
+    ok(f"Wrote {compose_path}; start it with `homie up portal`")
+
+
+def skill_install():
+    source = PORTAL_DIR.parent / "skill"  # stable across brew upgrades
+    SKILL_DIR.parent.mkdir(parents=True, exist_ok=True)
+    if SKILL_DIR.is_symlink() or SKILL_DIR.is_file():
+        SKILL_DIR.unlink()
+    elif SKILL_DIR.exists():
+        shutil.rmtree(SKILL_DIR)
+    SKILL_DIR.symlink_to(source)
+    ok(f"{SKILL_DIR} -> {source}")
 
 
 def main(argv):
     cmd = argv[0] if argv else ""
-    arg = argv[1] if len(argv) > 1 else ""
+    arg = argv[1] if len(argv) > 1 and not argv[1].startswith("--") else ""
+    as_json = "--json" in argv
 
     if cmd == "list":
-        for a in apps():
-            print(a)
-    elif cmd == "up":
-        wait_docker(); for_each(arg, "up", "-d", "--remove-orphans")
-    elif cmd == "down":
-        wait_docker(); for_each(arg, "down")
-    elif cmd == "restart":
-        wait_docker(); for_each(arg, "restart")
-    elif cmd == "update":
-        wait_docker(); for_each(arg, "pull"); for_each(arg, "up", "-d", "--remove-orphans")
-    elif cmd == "ps":
+        print("\n".join(apps()))
+    elif cmd == "status":
+        wait_docker(); status(as_json)
+    elif cmd in ("up", "down", "restart"):
+        if arg:
+            require_app(arg)
         wait_docker()
-        subprocess.run(["docker", "ps", "--format", "table {{.Names}}\t{{.Status}}\t{{.Ports}}"])
+        args = {"up": ["up", "-d", "--remove-orphans"], "down": ["down"], "restart": ["restart"]}[cmd]
+        return 0 if for_each(arg, *args) else 1
     elif cmd == "logs":
         if not arg:
-            print(USAGE, end=""); sys.exit(1)
-        wait_docker(); run(arg, "logs", "-f", "--tail", "100")
-    elif cmd == "prune":
+            sys.exit(USAGE)
+        require_app(arg); wait_docker(); compose(arg, "logs", "-f", "--tail", "100")
+    elif cmd == "check":
+        if arg:
+            require_app(arg)
+        wait_docker(); check(arg)
+    elif cmd == "update":
+        if arg:
+            require_app(arg)
         wait_docker()
-        subprocess.run(["docker", "image", "prune", "-af"])
-    elif cmd == "backup":
-        wait_docker()
-        for a in [arg] if arg else apps():
-            if not backup(a):
-                print(f"!! {a} backup failed", file=sys.stderr)
-    elif cmd == "process-requests":
-        wait_docker(); process_requests()
+        return 0 if all([update(app) for app in ([arg] if arg else apps())]) else 1
     elif cmd == "auto-update":
         wait_docker(); auto_update()
+    elif cmd == "self-update":
+        return 0 if self_update() else 1
+    elif cmd == "backup":
+        wait_docker()
+        failed = [app for app in ([arg] if arg else apps()) if not backup(app)]
+        if failed:
+            notify("Backup failed", ", ".join(failed), push=True)
+        return 1 if failed else 0
+    elif cmd == "offsite":
+        return 0 if offsite() else 1
+    elif cmd == "prune":
+        wait_docker()
+        good = subprocess.run(["docker", "image", "prune", "-af"]).returncode == 0
+        log("all", "prune", "ok" if good else "failed")
+    elif cmd == "doctor":
+        return 0 if doctor(as_json) else 1
+    elif cmd == "watch":
+        watch()
+    elif cmd == "process-requests":
+        wait_docker(); process_requests()
+    elif cmd == "init":
+        init()
     elif cmd == "setup":
         os.execv(sys.executable, [sys.executable, str(SETUP_DIR / "setup.py"), *argv[1:]])
     elif cmd == "new":
         if not arg:
-            print(USAGE, end=""); sys.exit(1)
-        new_app(arg)
+            sys.exit(USAGE)
+        new_app(arg, argv[2] if len(argv) > 2 else "8081")
+    elif cmd == "portal" and arg == "install":
+        portal_install("--force" in argv)
+    elif cmd == "skill" and arg == "install":
+        skill_install()
+    elif cmd in ("--version", "-v", "version"):
+        print(VERSION)
     elif cmd in ("", "-h", "--help", "help"):
         print(USAGE, end="")
     else:
-        print(f"Unknown command: {cmd}", file=sys.stderr)
-        print(USAGE, end="")
-        sys.exit(1)
+        print(f"Unknown command: {cmd}\n", file=sys.stderr)
+        print(USAGE, end="", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

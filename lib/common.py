@@ -1,28 +1,46 @@
-"""Shared helpers, imported by setup.py and every step. macOS only."""
+"""Shared helpers and config, imported by bin/homie, setup.py and every step. macOS only."""
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 SETUP_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SETUP_DIR))
-import config  # noqa: E402
+VERSION = (SETUP_DIR / "VERSION").read_text().strip()
 
-SRV_ROOT = Path(getattr(config, "SRV_ROOT", "~/srv")).expanduser()
-SERVER_NAME = getattr(config, "SERVER_NAME", "")
-TZ = getattr(config, "TZ", "Europe/Berlin")
-DISPLAY_SLEEP_MIN = getattr(config, "DISPLAY_SLEEP_MIN", 15)
-CASK_APPS = getattr(config, "CASK_APPS", "orbstack").split()
-BREW_FORMULAS = getattr(config, "BREW_FORMULAS", "").split()
+# The server folder: homie.toml, apps/, data/, backups/
+SRV_ROOT = Path(os.environ.get("HOMIE_ROOT", "~/srv")).expanduser()
+CONFIG_PATH = SRV_ROOT / "homie.toml"
+CONFIG_EXAMPLE = SETUP_DIR / "homie.example.toml"
+
+
+def load_config():
+    """homie.toml merged over the example's defaults, so a missing key never breaks a command."""
+    with CONFIG_EXAMPLE.open("rb") as f:
+        config = tomllib.load(f)
+    if CONFIG_PATH.is_file():
+        with CONFIG_PATH.open("rb") as f:
+            for key, value in tomllib.load(f).items():
+                config[key] = {**config[key], **value} if isinstance(value, dict) and key in config else value
+    return config
+
+
+CONFIG = load_config()
+SERVER_NAME = CONFIG["name"]
+TZ = CONFIG["timezone"]
+DISPLAY_SLEEP_MIN = CONFIG["display_sleep_min"]
+CASK_APPS = CONFIG["casks"]
+BREW_FORMULAS = CONFIG["formulas"]
 
 APPS_DIR = SRV_ROOT / "apps"
 DATA_DIR = SRV_ROOT / "data"
-BIN_DIR = Path("/usr/local/bin")
-# LaunchAgents call srv by its real path, so they keep working if the /usr/local/bin link goes stale
-SRV_BIN = SETUP_DIR / "bin" / "srv"
+BACKUP_DIR = SRV_ROOT / "backups"
+# Installed by Homebrew: this path stays the same across upgrades, so LaunchAgents point here
+HOMIE_BIN = Path(shutil.which("homie") or "/opt/homebrew/bin/homie")
 
 os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
 
@@ -72,8 +90,8 @@ def ensure_sudo():
 
 
 def install_agent(name, argv, trigger):
-    """(Re)load LaunchAgent com.homeserver.<name> running argv; trigger is plist XML (when to run)."""
-    label = f"com.homeserver.{name}"
+    """(Re)load LaunchAgent com.homie.<name> running argv; trigger is plist XML (when to run)."""
+    label = f"{AGENT_PREFIX}{name}"
     plist = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
     log = Path.home() / "Library/Logs" / f"{name}.log"
     plist.parent.mkdir(parents=True, exist_ok=True)
@@ -100,8 +118,27 @@ def install_agent(name, argv, trigger):
     ok(f"{label} (log: ~/Library/Logs/{name}.log)")
 
 
-def daily_at(hour):
-    return f"<key>StartCalendarInterval</key><dict><key>Hour</key><integer>{hour}</integer><key>Minute</key><integer>0</integer></dict>"
+AGENT_PREFIX = "com.homie."
+
+
+def remove_agent(label):
+    plist = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
+    if plist.exists():
+        subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(plist)], capture_output=True)
+        plist.unlink()
+        ok(f"removed old {label}")
+
+
+def calendar(when):
+    """launchd trigger for "HH:MM" (daily) or "sun 05:30" (weekly)."""
+    *day, clock = when.split()
+    hour, minute = (int(part) for part in clock.split(":"))
+    weekday = f"<key>Weekday</key><integer>{['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].index(day[0][:3].lower())}</integer>" if day else ""
+    return f"<key>StartCalendarInterval</key><dict>{weekday}<key>Hour</key><integer>{hour}</integer><key>Minute</key><integer>{minute}</integer></dict>"
+
+
+def every(minutes):
+    return f"<key>StartInterval</key><integer>{minutes * 60}</integer>"
 
 
 def docker_ready():

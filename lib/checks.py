@@ -1,0 +1,167 @@
+"""Version checks (installed vs registry, without pulling) and the health checks behind doctor/watch."""
+import json
+import os
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+from common import AGENT_PREFIX, APPS_DIR, BACKUP_DIR, CONFIG, SRV_ROOT, VERSION, docker_ready
+from compose import apps, containers, services
+from report import STATE_DIR, read_json
+
+RELEASES_URL = "https://api.github.com/repos/BennoCrafter/homie/releases/latest"
+VERSION_LABEL = "org.opencontainers.image.version"
+JOBS = ("up", "requests", "backup", "offsite", "auto-update", "check", "prune", "watch")
+
+
+def docker_json(*args):
+    result = subprocess.run(["docker", *args], capture_output=True, text=True)
+    try:
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def local_image(image):
+    """(version, repo digests) of the image as pulled; version falls back to a short image id."""
+    info = docker_json("image", "inspect", image, "--format", "{{json .}}")
+    if not info:
+        return None, []
+    labels = (info.get("Config") or {}).get("Labels") or {}
+    digests = [d.split("@", 1)[1] for d in info.get("RepoDigests") or [] if "@" in d]
+    return labels.get(VERSION_LABEL) or info["Id"].split(":")[-1][:12], digests
+
+
+def remote_image(image):
+    """(version, digest) the registry serves for this tag right now; (None, None) if unknown."""
+    info = docker_json("buildx", "imagetools", "inspect", image, "--format", "{{json .}}")
+    if not info:
+        return None, None
+    digest = (info.get("manifest") or info.get("Manifest") or {}).get("digest")
+    config = info.get("image") or info.get("Image") or {}
+    if "config" not in config:  # multi-platform: one config per platform, labels are the same
+        config = next(iter(config.values()), {}) if config else {}
+    labels = (config.get("config") or {}).get("Labels") or {}
+    return labels.get(VERSION_LABEL), digest
+
+
+def primary_service(app_services):
+    """The service people use: the first one publishing a port (not the database next to it)."""
+    names = list(app_services)
+    return next((n for n in names if app_services[n].get("ports")), names[0] if names else None)
+
+
+def installed_version(name):
+    """Version of the app's main image as pulled right now."""
+    app_services = services(name)
+    image = app_services.get(primary_service(app_services), {}).get("image")
+    return local_image(image)[0] if image else None
+
+
+def check_app(name):
+    """Fields for updates.json: version, latest, updateAvailable, running, checkedAt."""
+    app_services = services(name)
+    primary = primary_service(app_services)
+    result = {"version": None, "latest": None, "updateAvailable": False, "checkedAt": int(time.time())}
+    for service, spec in app_services.items():
+        image = spec.get("image")
+        if not image or spec.get("build"):  # built here, nothing to compare against
+            continue
+        version, local_digests = local_image(image)
+        latest, remote_digest = remote_image(image)
+        newer = bool(remote_digest and local_digests and remote_digest not in local_digests)
+        result["updateAvailable"] |= newer
+        if service == primary:
+            result["version"] = version
+            result["latest"] = latest if newer else None
+    states = [c.get("State") for c in containers(name)]
+    result["running"] = bool(states) and all(state == "running" for state in states)
+    return result
+
+
+def latest_homie():
+    try:
+        with urllib.request.urlopen(RELEASES_URL, timeout=10) as response:
+            return json.load(response)["tag_name"].lstrip("v")
+    except Exception:
+        return None
+
+
+# ---- Health ----
+
+
+def check(name, ok, detail="", hint=""):
+    return {"name": name, "ok": bool(ok), "detail": detail, "hint": "" if ok else hint}
+
+
+def newest_file_age_hours(folder):
+    files = [f for f in folder.rglob("*") if f.is_file()] if folder.is_dir() else []
+    return (time.time() - max(f.stat().st_mtime for f in files)) / 3600 if files else None
+
+
+def health_checks():
+    notify = CONFIG["notify"]
+    results = []
+
+    docker = docker_ready()
+    results.append(check("Docker", docker, "engine running" if docker else "not running", "Open OrbStack, or run `homie up`"))
+
+    if docker:
+        broken = []
+        for app in apps():
+            states = containers(app)
+            bad = [c.get("Service", "?") for c in states if c.get("State") != "running" or c.get("Health") == "unhealthy"]
+            if not states or bad:
+                broken.append(f"{app} ({', '.join(bad) or 'not started'})")
+        stopped_on_purpose = set(read_json(STATE_DIR / "stopped.json", []))
+        broken = [b for b in broken if b.split(" ", 1)[0] not in stopped_on_purpose]
+        results.append(check("Apps", not broken, ", ".join(broken) or f"{len(apps())} running", "See `homie logs <app>`, then `homie up <app>`"))
+
+    usage = shutil.disk_usage(SRV_ROOT)
+    percent = round(usage.used / usage.total * 100)
+    results.append(check("Disk", percent < notify["disk_percent"], f"{percent}% used", "Free space: `homie prune`, or old backups"))
+
+    stale = []
+    for app in apps():
+        if (APPS_DIR / app / "backup.sh").is_file():
+            age = newest_file_age_hours(BACKUP_DIR / app)
+            if age is None or age > notify["backup_max_age_hours"]:
+                stale.append(f"{app} ({'none' if age is None else f'{age:.0f}h old'})")
+    results.append(check("Backups", not stale, ", ".join(stale) or "all recent", "Run `homie backup` and check ~/Library/Logs/backup.log"))
+
+    remote = CONFIG["offsite"]["remote"]
+    synced = read_json(STATE_DIR / "offsite.json", {}).get("at")
+    age = (time.time() - synced) / 3600 if synced else None
+    results.append(check(
+        "Offsite backup",
+        remote and age is not None and age < notify["backup_max_age_hours"],
+        "not configured" if not remote else "never synced" if age is None else f"synced {age:.0f}h ago",
+        "Run `rclone config`, then set [offsite] remote in homie.toml" if not remote else "Run `homie offsite` and check ~/Library/Logs/offsite.log",
+    ))
+
+    uid = os.getuid()
+    missing = [job for job in JOBS if subprocess.run(["launchctl", "print", f"gui/{uid}/{AGENT_PREFIX}{job}"], capture_output=True).returncode != 0]
+    results.append(check("Jobs", not missing, f"not loaded: {', '.join(missing)}" if missing else f"{len(JOBS)} loaded", "Run `homie setup jobs`"))
+
+    if notify["ha_url"]:
+        try:
+            urllib.request.urlopen(notify["ha_url"], timeout=5).close()
+            reachable = True
+        except urllib.error.HTTPError:
+            reachable = True
+        except Exception:
+            reachable = False
+        results.append(check("Home Assistant", reachable, notify["ha_url"], "Is the HA VM running? `homie setup homeassistant`"))
+
+    return results
+
+
+def health_report():
+    return {
+        "checkedAt": int(time.time()),
+        "version": VERSION,
+        "latestVersion": read_json(STATE_DIR / "latest.json", {}).get("version"),
+        "checks": health_checks(),
+    }
