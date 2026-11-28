@@ -19,6 +19,8 @@ the result to DATA_DIR/updates.json. POST /api/autoupdate/<app> with
 {"enabled": bool} edits DATA_DIR/autoupdate.json, read by the nightly
 `srv auto-update`. GET /api/updates returns both.
 
+POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
+
 Environment:
   PORT         port to listen on (default: 80)
   DATA_DIR     folder with config.json and images (default: ./data)
@@ -50,6 +52,7 @@ DATA_URL_PREFIX = "/data/"
 REQUESTS_DIR = os.path.join(DATA_DIR, "requests")
 UPDATES_PATH = os.path.join(DATA_DIR, "updates.json")
 AUTOUPDATE_PATH = os.path.join(DATA_DIR, "autoupdate.json")
+MAX_CONFIG_BYTES = 1_000_000
 # Compose app folder names; srv on the host also checks the name is a real app
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -81,6 +84,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
         # A custom header forces a CORS preflight (which we never answer), so other sites can't post here.
         if self.headers.get("X-Portal") != "1":
             return self.send_json(403, {"error": "missing X-Portal header"})
+        if urlsplit(self.path).path == "/api/config":
+            return self.save_config()
         match = re.fullmatch(r"/api/(update|autoupdate)/([^/]+)", urlsplit(self.path).path)
         if not match or not APP_NAME.match(match[2]):
             return self.send_json(404, {"error": "unknown endpoint or app"})
@@ -99,6 +104,24 @@ class PortalHandler(SimpleHTTPRequestHandler):
         auto.add(app) if enabled else auto.discard(app)
         write_json(AUTOUPDATE_PATH, sorted(auto))
         self.send_json(200, {"auto": sorted(auto)})
+
+    def save_config(self):
+        """Replace config.json with the posted one; the previous version is kept as config.json.bak."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_CONFIG_BYTES:
+            return self.send_json(413, {"error": "config too large"})
+        try:
+            config = json.loads(self.rfile.read(length))
+            if not isinstance(config, dict) or not isinstance(config.get("services", []), list):
+                raise ValueError("expected an object with a services list")
+            if not all(isinstance(s, dict) and str(s.get("name", "")).strip() for s in config.get("services", [])):
+                raise ValueError("every service needs a name")
+        except ValueError as error:
+            return self.send_json(400, {"error": str(error)})
+        if os.path.exists(CONFIG_PATH):
+            shutil.copyfile(CONFIG_PATH, CONFIG_PATH + ".bak")
+        write_json(CONFIG_PATH, config)
+        self.send_json(200, {"saved": True})
 
     def send_status_json(self):
         try:
