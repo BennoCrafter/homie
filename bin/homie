@@ -2,6 +2,7 @@
 """homie: run a home server's compose apps, keep them updated, backed up and watched."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from report import (  # noqa: E402
 
 BACKUP_KEEP_DAYS = 14
 # Brew installs into a versioned Cellar folder; opt/homie always points at the current one
-PORTAL_DIR = Path(str(SETUP_DIR).replace(f"/Cellar/homie/{VERSION}/", "/opt/homie/")) / "portal"
+PORTAL_DIR = Path(re.sub(r"/Cellar/homie/[^/]+/", "/opt/homie/", str(SETUP_DIR))) / "portal"
 SKILL_DIR = Path.home() / ".claude/skills/homie"
 os.environ["TZ"] = TZ
 os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + os.environ.get("PATH", "")
