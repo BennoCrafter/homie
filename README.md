@@ -1,2 +1,63 @@
-# homeserver-setup
+# homie
 
+Your home server's buddy. homie turns a Mac into a home server and keeps its Docker Compose apps running, updated, backed up and watched, with a web portal to see and manage it all.
+
+```sh
+brew tap bennocrafter/homie https://github.com/BennoCrafter/homie
+brew install bennocrafter/homie/homie
+homie init          # creates ~/srv/homie.toml, folders and the apps git repo
+homie setup         # Homebrew apps, power, hostname, SSH, background jobs, …
+homie portal install && homie up
+```
+
+## The server folder
+
+```
+~/srv/homie.toml               config (see homie.example.toml)
+~/srv/apps/<app>/compose.yml   one folder per app; homie keeps apps/ in git and commits every change
+~/srv/data/<app>/              app data, mounted via ${DATA}
+~/srv/backups/<app>/           nightly output of apps/<app>/backup.sh, kept 14 days
+```
+
+## Commands
+
+| | |
+|---|---|
+| `homie status` | apps, containers, versions, updates, last update and backup (`--json` for scripts) |
+| `homie up/down/restart [app]`, `homie logs <app>` | run apps |
+| `homie new <app> [port]` | new app from a template, with a portal entry and a git commit |
+| `homie check` | newer images on the registry (compares digests, no pull) and new homie releases |
+| `homie update [app]` | pull and recreate |
+| `homie backup`, `homie offsite` | run `backup.sh` scripts; rclone backups, `.env` files and chosen data to `[offsite] remote` |
+| `homie doctor` | every health check, with a hint how to fix what fails (`--json`) |
+| `homie self-update` | `brew upgrade homie` and restart the portal |
+| `homie setup [step]` | setup steps; `homie setup --list` |
+| `homie skill install` | agent skill for Claude Code into `~/.claude/skills/homie` |
+
+## Background jobs
+
+`homie setup jobs` installs a LaunchAgent per job; times come from `[schedule]` in homie.toml.
+
+| Job | When | Does |
+|---|---|---|
+| up | at login | start all apps |
+| requests | when the portal asks | handle Update / Restart / Stop / Logs / Check buttons |
+| backup, offsite | nightly | local backups, then the offsite copy |
+| auto-update | nightly | update apps with *Auto* on in the portal |
+| check | nightly | look for new versions |
+| prune | weekly | remove unused images |
+| watch | every 5 min | health checks, `health.json` for the portal, Home Assistant alerts, commit hand edits in apps/ |
+
+## Notifications
+
+With `[notify]` set, homie calls Home Assistant's REST API: failures (update, backup, offsite, a check failing twice in a row) go to `push` (e.g. your phone's `mobile_app_*`), new versions and recoveries to the HA notification panel.
+
+## Portal
+
+`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` edits them and shows updates, health and history. See [portal/README.md](portal/README.md).
+
+## Releasing
+
+Bump `VERSION`, commit, then `git tag vX.Y.Z && git push --tags`. The release workflow publishes the release and updates `Formula/homie.rb`; servers see the new version on `/admin` and in `homie doctor`.
+
+Tests: `python3 -m unittest discover tests`.
