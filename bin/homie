@@ -72,10 +72,12 @@ def wait_docker():
 REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch")
 
 
-def for_each(target, *args):
+def for_each(target, action, *args):
     good = True
     for app in [target] if target else apps():
-        if not compose(app, *args):
+        done, output = compose(app, *args, capture=True)
+        log(app, action, "ok" if done else "failed", output="" if done else output)
+        if not done:
             print(f"!! {app} failed", file=sys.stderr)
             good = False
     return good
@@ -231,7 +233,9 @@ def backup(name):
     out.mkdir(parents=True, exist_ok=True)
     print(f"── {name}: backup.sh -> {out}")
     env = {**os.environ, "DATA": str(DATA_DIR / name), "BACKUP": str(out)}
-    if subprocess.run(["/bin/sh", str(script)], cwd=script.parent, env=env).returncode != 0:
+    good = subprocess.run(["/bin/sh", str(script)], cwd=script.parent, env=env).returncode == 0
+    log(name, "backup", "ok" if good else "failed")
+    if not good:
         return False
     cutoff = time.time() - BACKUP_KEEP_DAYS * 86400
     for f in out.iterdir():
@@ -316,7 +320,8 @@ def daemon():
         log_file = open(LOG_DIR / f"{job}.log", "a")
         log_file.write(f"\n── {time.strftime('%Y-%m-%d %H:%M:%S')} homie {job}\n")
         log_file.flush()
-        running[job] = subprocess.Popen([str(HOMIE_BIN), job], stdout=log_file, stderr=subprocess.STDOUT)
+        source = "portal" if job == "process-requests" else "schedule"
+        running[job] = subprocess.Popen([str(HOMIE_BIN), job], stdout=log_file, stderr=subprocess.STDOUT, env={**os.environ, "HOMIE_SOURCE": source})
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     start("up")
@@ -487,7 +492,7 @@ def main(argv):
             require_app(arg)
         wait_docker()
         args = {"up": ["up", "-d", "--remove-orphans"], "down": ["down"], "restart": ["restart"]}[cmd]
-        return 0 if for_each(arg, *args) else 1
+        return 0 if for_each(arg, cmd, *args) else 1
     elif cmd == "logs":
         if not arg:
             sys.exit(USAGE)

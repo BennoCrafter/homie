@@ -2,13 +2,14 @@
 
 The portal (no Docker access) shows these files on /admin:
   updates.json        per app: state, at, version, latest, updateAvailable, running, checkedAt
-  updates-log.jsonl   history, one JSON object per line: app, action, state, at, from, to, output
+  updates-log.jsonl   history, one JSON object per line: app, action, state, at, source, from, to, output
   health.json         checks from `homie watch`
   logs/<app>.log      first line: unix time taken, then `docker compose logs`
 and drops requests/<action>@<app> files that `homie process-requests` handles.
 """
 import fcntl
 import json
+import os
 import time
 import urllib.request
 from contextlib import contextmanager
@@ -61,7 +62,9 @@ def set_status(app, **fields):
 
 
 def log(app, action, state, **extra):
-    entry = {"app": app, "action": action, "state": state, "at": int(time.time()), **extra}
+    # Who asked: the daemon sets HOMIE_SOURCE for its jobs ("portal" for buttons, "schedule"); anything else is a terminal
+    source = os.environ.get("HOMIE_SOURCE", "cli")
+    entry = {"app": app, "action": action, "state": state, "at": int(time.time()), "source": source, **extra}
     if entry.get("output"):
         entry["output"] = entry["output"][-OUTPUT_KEEP:]
     with locked():

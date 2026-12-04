@@ -198,7 +198,7 @@ function historyHtml(entry) {
       <span class="status-dot ${entry.state === "failed" ? "down" : "up"}"></span>
       <span class="history-what">${historyLabel(entry)}${entry.state === "failed" ? " failed" : ""}</span>
       ${versions}
-      <span class="muted" title="${new Date(entry.at * 1000).toLocaleString()}">${timeAgo(entry.at)}</span>
+      <span class="muted" title="${new Date(entry.at * 1000).toLocaleString()}">${timeAgo(entry.at)}${entry.source ? ` · ${escapeHtml(entry.source)}` : ""}</span>
       ${output}
     </li>`;
 }

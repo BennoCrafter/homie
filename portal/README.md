@@ -46,7 +46,7 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 - **Services**: add, edit, delete and drag to reorder (dropping onto another group moves the service there); title, subtitle and logo under *Page settings*. Every change is saved to `config.json` right away (`POST /api/config`, previous version kept as `config.json.bak`).
 - **Updates**: per app the installed and latest version, Update / Restart / Stop / Logs buttons, the nightly Auto toggle and *Check now*.
 - **Health**: what `homie watch` last reported (every 5 min); *Check again* runs it right away.
-- **History**: updates and actions, newest first.
+- **History**: updates and actions, newest first, with where they came from (`portal`, `schedule`, or `cli` for a terminal, SSH or an agent).
 
 The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
 

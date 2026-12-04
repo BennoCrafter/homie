@@ -67,6 +67,17 @@ class RequestsTest(unittest.TestCase):
         self.assertEqual(list(requests.iterdir()), [])
 
 
+class HistoryTest(unittest.TestCase):
+    def test_log_records_source(self):
+        import report
+        with mock.patch.dict(os.environ, {"HOMIE_SOURCE": "portal"}):
+            report.log("web", "restart", "ok")
+        os.environ.pop("HOMIE_SOURCE", None)
+        report.log("web", "up", "ok")
+        entries = [json.loads(line) for line in report.LOG_PATH.read_text().splitlines()[-2:]]
+        self.assertEqual([e["source"] for e in entries], ["portal", "cli"])
+
+
 class VersionTest(unittest.TestCase):
     def test_update_available_when_registry_digest_differs(self):
         services = {"db": {"image": "postgres:18"}, "web": {"image": "app:latest", "ports": ["80:80"]}}
