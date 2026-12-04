@@ -17,7 +17,7 @@ const ROUNDED_FONT_URL = "https://fonts.googleapis.com/css2?family=Nunito:wght@4
 
 const FONT_STACKS = {
   system: `system-ui, -apple-system, "Segoe UI", sans-serif`,
-  rounded: `ui-rounded, "Nunito", "SF Pro Rounded", system-ui, sans-serif`,
+  rounded: `"Nunito", ui-rounded, system-ui, sans-serif`,
   serif: `ui-serif, "New York", "Iowan Old Style", Georgia, serif`,
   mono: `ui-monospace, "SF Mono", Menlo, Consolas, monospace`,
 };
@@ -135,7 +135,7 @@ export function applyTheme(theme, { full = true } = {}) {
   // Custom CSS goes on every page (<html data-page> tells them apart); ?nocss leaves it out to rescue a broken one
   const custom = t.css && !new URLSearchParams(location.search).has("nocss") ? `\n/* custom */\n${t.css}` : "";
   style.textContent = css + custom;
-  // Only Safari has a rounded system font; elsewhere it comes from Google Fonts (icons come from a CDN too)
+  // Nunito in every browser: Safari's own ui-rounded barely differs from the system font (icons come from a CDN too)
   if (t.font === "rounded" && !document.querySelector("#rounded-font")) {
     document.head.insertAdjacentHTML("beforeend", `<link id="rounded-font" rel="stylesheet" href="${ROUNDED_FONT_URL}">`);
   }
