@@ -1779,6 +1779,26 @@ fieldset.address label {
   border-radius: 2px;
 }
 
+.preset-new {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 70px;
+  border: 1.5px dashed color-mix(in srgb, var(--fg) 25%, transparent);
+  background: transparent;
+  color: var(--muted);
+}
+
+.preset-new span {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.preset-new:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .preset-remove {
   position: absolute;
   top: -6px;

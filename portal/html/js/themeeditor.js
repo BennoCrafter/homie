@@ -19,12 +19,15 @@ export function installThemeEditor(container, { get, set }) {
 
   // Changing anything on a built-in preset starts the user's own copy of it
   const own = () => {
-    if (theme.name) return;
-    const base = `My ${PRESETS[theme.preset]?.name || "theme"}`;
+    if (!theme.name) addTheme(`My ${PRESETS[theme.preset]?.name || "theme"}`);
+  };
+  // A new theme of the user's, starting from the current look
+  const addTheme = (base) => {
     let name = base;
     for (let i = 2; customThemes.some((custom) => custom.name === name); i++) name = `${base} ${i}`;
-    theme.name = name;
-    customThemes.push({ name, theme: {} });
+    const { name: _, mode, ...look } = theme;
+    customThemes.push({ name, theme: structuredClone(look) });
+    theme = { ...look, name, ...(mode && { mode }) };
   };
 
   const emit = () => {
@@ -115,7 +118,8 @@ export function installThemeEditor(container, { get, set }) {
         .join("") +
       customThemes
         .map((custom, i) => presetHtml(`data-custom="${i}"`, custom.name, resolveTheme(custom.theme), scheme, custom.name === theme.name, true))
-        .join("");
+        .join("") +
+      `<button type="button" class="preset-new" data-new-theme><span aria-hidden="true">+</span>New theme</button>`;
     for (const button of container.querySelectorAll("[data-set]")) {
       button.setAttribute("aria-pressed", String(String(t[button.dataset.set]) === button.dataset.value));
     }
@@ -148,6 +152,9 @@ export function installThemeEditor(container, { get, set }) {
     const choice = target.closest("[data-set]");
     if (remove) {
       forget(customThemes[Number(remove.dataset.remove)].name);
+    } else if (target.closest("[data-new-theme]")) {
+      addTheme("New theme");
+      setTimeout(() => $("[data-rename]", container).select()); // name it right away
     } else if (target.closest("[data-delete-own]")) {
       forget(theme.name);
     } else if (preset) {
