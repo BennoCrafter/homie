@@ -173,7 +173,7 @@ form.addEventListener("submit", (event) => {
 dialog.addEventListener("close", () => current?.done(false)); // after a save, done() already ran
 dialog.addEventListener("input", preview);
 dialog.addEventListener("click", async ({ target }) => {
-  const mode = target.closest("[data-mode]")?.dataset.mode;
+  const mode = target.closest("button[data-mode]")?.dataset.mode; // the dialog itself carries data-mode too
   if (mode) {
     setMode(mode);
     form.elements[mode].focus();
