@@ -4,7 +4,9 @@ import { $, escapeHtml } from "./util.js";
 
 const STATUS_TIMEOUT_MS = 4000;
 
+/** In edit mode (body.editing, see editmode.js) hidden services show too, as draggable tiles without status checks. */
 export function renderPortal(config) {
+  const editing = document.body.classList.contains("editing");
   const title = config.title || "Portal";
   document.title = title;
   $("#title").textContent = title;
@@ -12,13 +14,14 @@ export function renderPortal(config) {
   renderTitleImage(config.titleImage, config.titleImageSize, title);
 
   // Remember each service's place in config.services: the favicon fallback asks the server by index
-  const visible = (config.services || []).map((service, index) => ({ ...service, index })).filter((service) => !service.hidden);
+  const visible = (config.services || []).map((service, index) => ({ ...service, index })).filter((service) => editing || !service.hidden);
   const container = $("#services");
-  const dots = config.statusCheck !== false;
+  const dots = config.statusCheck !== false && !editing;
 
   container.innerHTML = visible.length
     ? groupServices(visible).map((group) => groupHtml(group, dots)).join("")
-    : `<p class="message">No services yet. Add some in config.json.</p>`;
+    : `<p class="message">No services yet.${editing ? "" : ` Add some with <a href="?edit">Edit</a>.`}</p>`;
+  if (editing) container.insertAdjacentHTML("beforeend", `<button type="button" class="add-tile" data-add>+ Add service</button>`);
 
   if (dots) checkReachability(container);
 }
@@ -69,9 +72,12 @@ function serviceHtml(service, dots) {
   const url = serviceUrl(service);
   const target = service.newTab ? ` target="_blank" rel="noopener"` : "";
   const description = service.desc ? `<div class="service-desc">${escapeHtml(service.desc)}</div>` : "";
+  // In edit mode a tile is dragged and clicked to edit, so it's no link
+  const editing = document.body.classList.contains("editing");
+  const tag = editing ? "div" : "a";
   return `
-    <div class="service">
-      <a class="service-link" href="${escapeHtml(url)}"${target}>
+    <div class="service${service.hidden ? " is-hidden" : ""}" data-index="${service.index}"${editing ? ` draggable="true"` : ""}>
+      <${tag} class="service-link"${editing ? "" : ` href="${escapeHtml(url)}"${target}`}>
         <div class="icon">${serviceIconHtml(service, service.index)}</div>
         <div class="service-text">
           <div class="service-name">${escapeHtml(service.name)}</div>
@@ -79,7 +85,7 @@ function serviceHtml(service, dots) {
         </div>
         <span class="service-address">${escapeHtml(addressLabel(service, url))}</span>
         ${dots ? `<span class="status-dot" title="Checking…"></span>` : ""}
-      </a>
+      </${tag}>
     </div>`;
 }
 

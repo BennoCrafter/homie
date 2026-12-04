@@ -594,7 +594,7 @@ dialog h2 {
   color: var(--muted);
 }
 
-.form-grid label.wide {
+.form-grid .wide {
   grid-column: 1 / -1;
 }
 
@@ -725,4 +725,134 @@ label.button {
   .form-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==========================================================================
+   Dashboard edit mode (body.editing, js/editmode.js)
+   ========================================================================== */
+
+/* Children don't take pointer events, so drag and click always target the tile itself */
+.editing .service > * {
+  pointer-events: none;
+}
+
+.editing .service {
+  cursor: grab;
+  border-style: dashed;
+}
+
+.editing .service:hover {
+  border-color: var(--accent);
+}
+
+.editing .service.is-hidden {
+  opacity: 0.5;
+}
+
+.editing .service.dragging {
+  opacity: 0.35;
+}
+
+.editing .service.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.editing .service.drop-after  { box-shadow: 0 3px 0 var(--accent); }
+body[data-view="grid"].editing .service.drop-before { box-shadow: -3px 0 0 var(--accent); }
+body[data-view="grid"].editing .service.drop-after  { box-shadow: 3px 0 0 var(--accent); }
+
+.add-tile {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+}
+
+.add-tile:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+a.button {
+  display: inline-block;
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+/* ---- Service dialog ---- */
+
+.dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dialog-title h2 {
+  margin: 0;
+}
+
+fieldset.address {
+  margin: 4px 0 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+fieldset.address legend {
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+fieldset.address .segmented {
+  align-self: flex-start;
+}
+
+fieldset.address label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.service-dialog[data-mode="port"] .mode-url,
+.service-dialog[data-mode="url"] .mode-port {
+  display: none;
+}
+
+.address-preview {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.checks-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.icon-input button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.segmented button {
+  padding: 4px 12px;
+  white-space: nowrap;
 }

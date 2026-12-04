@@ -1,0 +1,191 @@
+/**
+ * Service editor dialog (add, edit, delete one service in config.services), used by the dashboard's
+ * edit mode. editService() resolves with true once config.json was saved.
+ */
+import { saveConfig } from "./config.js";
+import { pickIcon } from "./iconpicker.js";
+import { serviceIconHtml } from "./icons.js";
+import { groupServices, serviceUrl } from "./portal.js";
+import { $, escapeHtml } from "./util.js";
+
+// Optional fields that are dropped from config.json when left empty
+const TEXT_FIELDS = ["desc", "group", "url", "icon", "app", "host", "protocol", "path"];
+
+const dialog = document.createElement("dialog");
+dialog.className = "service-dialog";
+dialog.innerHTML = `
+  <form method="dialog">
+    <div class="dialog-title">
+      <span class="icon icon-preview"></span>
+      <h2></h2>
+    </div>
+    <div class="form-grid">
+      <label>Name <input name="name" required></label>
+      <label>Group <input name="group" list="group-names" placeholder="none"></label>
+      <label class="wide">Description <input name="desc" placeholder="optional"></label>
+
+      <fieldset class="wide address">
+        <legend>Address</legend>
+        <div class="segmented" role="group" aria-label="Address type">
+          <button type="button" data-mode="port" aria-pressed="true">Port on this server</button>
+          <button type="button" data-mode="url" aria-pressed="false">Other address (URL)</button>
+        </div>
+        <div class="mode-port form-grid">
+          <label>Port <input name="port" type="number" min="1" max="65535" placeholder="8080"></label>
+          <label>Path <input name="path" placeholder="/"></label>
+        </div>
+        <div class="mode-url">
+          <label>URL <input name="url" placeholder="https://cloud.example.com, nas.local:5000 or /grafana/"></label>
+        </div>
+        <p class="muted address-preview"></p>
+      </fieldset>
+
+      <label class="wide">Icon
+        <span class="icon-input">
+          <input name="icon" placeholder="empty = app logo or the service's favicon">
+          <button type="button" data-browse>Browse…</button>
+        </span>
+      </label>
+      <label>App <select name="app"><option value="">none</option></select>
+        <span class="muted">links it to its updates in Admin</span></label>
+      <div class="checks-col">
+        <label class="check"><input type="checkbox" name="newTab"> Open in new tab</label>
+        <label class="check"><input type="checkbox" name="hidden"> Hidden</label>
+      </div>
+    </div>
+    <details>
+      <summary>Advanced</summary>
+      <div class="form-grid">
+        <label>Host <input name="host" placeholder="the host the portal is opened with"></label>
+        <label>Protocol <input name="protocol" placeholder="the portal's protocol"></label>
+      </div>
+    </details>
+    <p class="message error" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="danger" data-delete>Delete</button>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="save" class="primary">Save</button>
+    </div>
+  </form>
+  <datalist id="group-names"></datalist>`;
+document.body.append(dialog);
+
+const form = $("form", dialog);
+let current = null; // { config, index, done }
+
+export function editService(config, index) {
+  const service = index === null ? {} : config.services[index];
+  form.reset();
+  for (const field of [...TEXT_FIELDS, "name", "port"]) form.elements[field].value = service[field] ?? "";
+  form.elements.newTab.checked = !!service.newTab;
+  form.elements.hidden.checked = !!service.hidden;
+  setMode(service.url ? "url" : "port");
+  $("h2", dialog).textContent = index === null ? "Add service" : `Edit ${service.name}`;
+  $("[data-delete]", dialog).hidden = index === null;
+  $(".message", dialog).hidden = true;
+  $("#group-names").innerHTML = [...new Set(config.services.map((s) => s.group).filter(Boolean))]
+    .map((group) => `<option value="${escapeHtml(group)}">`)
+    .join("");
+  loadApps(service.app);
+  preview();
+  dialog.showModal();
+  return new Promise((done) => (current = { config, index, done }));
+}
+
+/** App folders homie reports, for the App select. */
+async function loadApps(selected = "") {
+  let apps = [];
+  try {
+    apps = Object.keys((await (await fetch("api/updates", { cache: "no-store" })).json()).status);
+  } catch {}
+  apps = [...new Set([...apps, selected].filter(Boolean))].sort();
+  form.elements.app.innerHTML = `<option value="">none</option>` + apps.map((app) => `<option>${escapeHtml(app)}</option>`).join("");
+  form.elements.app.value = selected;
+}
+
+function setMode(mode) {
+  dialog.dataset.mode = mode;
+  for (const button of dialog.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  preview();
+}
+
+/** The service as the form currently describes it. */
+function formService() {
+  const service = current && current.index !== null ? { ...current.config.services[current.index] } : {};
+  service.name = form.elements.name.value.trim();
+  for (const field of TEXT_FIELDS) setOptional(service, field, form.elements[field].value.trim());
+  setOptional(service, "port", form.elements.port.value ? Number(form.elements.port.value) : "");
+  // Only one kind of address is kept
+  if (dialog.dataset.mode === "url") ["port", "path"].forEach((key) => delete service[key]);
+  else delete service.url;
+  setOptional(service, "newTab", form.elements.newTab.checked);
+  setOptional(service, "hidden", form.elements.hidden.checked);
+  return service;
+}
+
+function preview() {
+  const service = formService();
+  $(".icon-preview", dialog).innerHTML = serviceIconHtml(service, current?.index ?? undefined);
+  const hasAddress = service.url || service.port;
+  $(".address-preview", dialog).innerHTML = hasAddress
+    ? `Opens <span class="mono">${escapeHtml(serviceUrl(service))}</span>`
+    : dialog.dataset.mode === "url" ? "Enter an address." : "Enter the port the app publishes.";
+}
+
+function setOptional(object, key, value) {
+  if (value === "" || value === undefined || value === null || value === false) delete object[key];
+  else object[key] = value;
+}
+
+async function store(services) {
+  const { config } = current;
+  const before = config.services;
+  // Keep services stored in the order they're shown (grouped), so positions map 1:1 to the array
+  config.services = groupServices(services).flatMap((group) => group.items);
+  try {
+    await saveConfig(config);
+    current.done(true); // a promise settles once: the close event's done(false) is then ignored
+    dialog.close();
+  } catch (error) {
+    config.services = before;
+    $(".message", dialog).textContent = `Could not save: ${error.message}`;
+    $(".message", dialog).hidden = false;
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  if (event.submitter?.value !== "save") return;
+  event.preventDefault(); // keep the dialog open until the save went through
+  const { config, index } = current;
+  const service = formService();
+  const services = config.services.slice();
+  if (index === null) {
+    // New services go to the end of their group (or the end of the list)
+    const lastInGroup = services.findLastIndex((s) => (s.group || "") === (service.group || ""));
+    services.splice(lastInGroup === -1 ? services.length : lastInGroup + 1, 0, service);
+  } else {
+    services[index] = service;
+  }
+  store(services);
+});
+
+dialog.addEventListener("close", () => current?.done(false)); // after a save, done() already ran
+dialog.addEventListener("input", preview);
+dialog.addEventListener("click", async ({ target }) => {
+  const mode = target.closest("[data-mode]")?.dataset.mode;
+  if (mode) {
+    setMode(mode);
+    form.elements[mode].focus();
+  }
+  if (target.closest("[data-browse]")) {
+    const icon = await pickIcon(form.elements.icon.value || form.elements.name.value);
+    if (icon !== null) form.elements.icon.value = icon;
+    preview();
+  }
+  if (target.closest("[data-delete]")) {
+    const { config, index } = current;
+    if (!confirm(`Delete "${config.services[index].name}"?`)) return;
+    store(config.services.filter((_, i) => i !== index));
+  }
+});

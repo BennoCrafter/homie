@@ -18,3 +18,13 @@ export async function fetchConfigText() {
   if (!response.ok) throw new Error(`Could not load ${CONFIG_URL}: HTTP ${response.status}`);
   return response.text();
 }
+
+/** Replace config.json on the server (the previous version is kept as config.json.bak). */
+export async function saveConfig(config) {
+  const response = await fetch("api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Portal": "1" },
+    body: JSON.stringify(config, null, 2),
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
+}

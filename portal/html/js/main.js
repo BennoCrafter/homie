@@ -10,19 +10,21 @@ import { $ } from "./util.js";
 const RELOAD_INTERVAL_MS = 15_000;
 const VIEW_KEY = "portal.view";
 
-let config = null;
+const state = { config: null };
 let lastConfigText = "";
 
-async function reload() {
+/** `force` re-renders even when the file didn't change (edit mode, after a failed save). */
+async function reload(force = false) {
+  if (document.querySelector("dialog[open]")) return; // don't swap data under an open form
   try {
     const text = await fetchConfigText();
-    if (text === lastConfigText) return;
-    config = JSON.parse(text);
+    if (text === lastConfigText && !force) return;
+    state.config = JSON.parse(text);
     lastConfigText = text;
-    renderPortal(config);
+    renderPortal(state.config);
   } catch (error) {
     // Keep showing the last good config if a later reload fails (e.g. file mid-edit).
-    if (config) console.warn("Config reload failed, keeping last good version:", error);
+    if (state.config) console.warn("Config reload failed, keeping last good version:", error);
     else renderError(error.message);
   }
 }
@@ -63,8 +65,12 @@ function savedView() {
 }
 
 installIconFallback();
+if (new URLSearchParams(location.search).has("edit")) {
+  const { installEditMode } = await import("./editmode.js");
+  installEditMode(state, reload);
+}
 setView(savedView());
-document.querySelector(".view-toggle").addEventListener("click", ({ target }) => {
+document.querySelector(".view-toggle")?.addEventListener("click", ({ target }) => {
   if (target.dataset.view) setView(target.dataset.view);
 });
 
