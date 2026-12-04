@@ -2,6 +2,9 @@
  * Theme controls, used by Admin › Appearance and the Theme panel of the dashboard's edit mode.
  * `get()` returns { theme, customThemes } from the config; `set()` gets them back after every change
  * (the caller applies and saves). Overrides equal to the preset's value are left out of the theme.
+ *
+ * Built-in presets stay as they are: the first change to one makes the user's own copy ("My Nord"),
+ * named in `theme.name` and kept in customThemes; later changes update that copy.
  */
 import { pickIcon } from "./iconpicker.js";
 import { BACKGROUNDS, CARD_STYLES, COLOR_KEYS, DENSITIES, FONTS, PRESETS, resolveTheme } from "./theme.js";
@@ -14,6 +17,16 @@ const capital = (word) => word[0].toUpperCase() + word.slice(1);
 export function installThemeEditor(container, { get, set }) {
   let { theme = {}, customThemes = [] } = get();
 
+  // Changing anything on a built-in preset starts the user's own copy of it
+  const own = () => {
+    if (theme.name) return;
+    const base = `My ${PRESETS[theme.preset]?.name || "theme"}`;
+    let name = base;
+    for (let i = 2; customThemes.some((custom) => custom.name === name); i++) name = `${base} ${i}`;
+    theme.name = name;
+    customThemes.push({ name, theme: {} });
+  };
+
   const emit = () => {
     const preset = resolveTheme({ preset: theme.preset });
     for (const key of OVERRIDES) if (theme[key] === undefined || theme[key] === preset[key]) delete theme[key];
@@ -23,6 +36,12 @@ export function installThemeEditor(container, { get, set }) {
       if (theme.colors && !Object.keys(colors).length) delete theme.colors[scheme];
     }
     if (theme.colors && !Object.keys(theme.colors).length) delete theme.colors;
+    if (!theme.css) delete theme.css;
+    if (theme.name) {
+      const { mode, name, ...look } = theme;
+      const custom = customThemes.find((c) => c.name === name);
+      if (custom) custom.theme = look;
+    }
     set({ theme: structuredClone(theme), customThemes: structuredClone(customThemes) });
   };
 
@@ -37,6 +56,11 @@ export function installThemeEditor(container, { get, set }) {
     <section>
       <h3>Presets</h3>
       <div class="preset-grid"></div>
+      <p class="muted te-hint" data-builtin-hint>Change anything below to make your own copy of this preset.</p>
+      <div class="te-own">
+        <label>Name <input data-rename maxlength="40" autocomplete="off"></label>
+        <button type="button" class="small danger" data-delete-own>Delete</button>
+      </div>
     </section>
     <section>
       <h3>Light or dark</h3>
@@ -76,8 +100,9 @@ export function installThemeEditor(container, { get, set }) {
       ${segmented("density", DENSITIES)}
     </section>
     <section>
-      <h3>Save as preset</h3>
-      <form class="te-save"><input name="name" placeholder="Name" required maxlength="40"><button>Save</button></form>
+      <h3>Custom CSS <label class="button small">Load .css file… <input type="file" accept=".css,text/css" data-css-file hidden></label></h3>
+      <textarea data-key="css" rows="8" spellcheck="false" placeholder=".service-name { letter-spacing: .02em; }"></textarea>
+      <p class="muted te-hint">Restyles anything, also inside the tiles. Applies on every page; scope it with <code>[data-page="dashboard"]</code>, <code>admin</code> or <code>status</code>. Open a page with <code>?nocss</code> to see it without.</p>
     </section>`;
 
   // Show the current values
@@ -86,10 +111,10 @@ export function installThemeEditor(container, { get, set }) {
     const scheme = t.mode === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t.mode;
     $(".preset-grid", container).innerHTML =
       Object.entries(PRESETS)
-        .map(([id, preset]) => presetHtml(`data-preset="${id}"`, preset.name, resolveTheme({ preset: id }), scheme, theme.preset === id && Object.keys(theme).every((k) => ["preset", "mode"].includes(k))))
+        .map(([id, preset]) => presetHtml(`data-preset="${id}"`, preset.name, resolveTheme({ preset: id }), scheme, !theme.name && (theme.preset || "default") === id))
         .join("") +
       customThemes
-        .map((custom, i) => presetHtml(`data-custom="${i}"`, custom.name, resolveTheme(custom.theme), scheme, JSON.stringify(custom.theme) === JSON.stringify({ ...theme, mode: undefined }), true))
+        .map((custom, i) => presetHtml(`data-custom="${i}"`, custom.name, resolveTheme(custom.theme), scheme, custom.name === theme.name, true))
         .join("");
     for (const button of container.querySelectorAll("[data-set]")) {
       button.setAttribute("aria-pressed", String(String(t[button.dataset.set]) === button.dataset.value));
@@ -105,6 +130,15 @@ export function installThemeEditor(container, { get, set }) {
     }
     $(".te-image", container).hidden = t.background !== "image";
     $("[data-reset-colors]", container).hidden = !theme.colors;
+    $("[data-builtin-hint]", container).hidden = !!theme.name;
+    $(".te-own", container).hidden = !theme.name;
+    if (document.activeElement !== $("[data-rename]", container)) $("[data-rename]", container).value = theme.name || "";
+  };
+
+  // Back to the plain preset the deleted copy was made from
+  const forget = (name) => {
+    customThemes = customThemes.filter((custom) => custom.name !== name);
+    if (theme.name === name) theme = { preset: theme.preset, ...(theme.mode && { mode: theme.mode }) };
   };
 
   container.addEventListener("click", async ({ target }) => {
@@ -113,40 +147,56 @@ export function installThemeEditor(container, { get, set }) {
     const remove = target.closest("[data-remove]");
     const choice = target.closest("[data-set]");
     if (remove) {
-      customThemes.splice(Number(remove.dataset.remove), 1);
+      forget(customThemes[Number(remove.dataset.remove)].name);
+    } else if (target.closest("[data-delete-own]")) {
+      forget(theme.name);
     } else if (preset) {
       theme = { preset: preset.dataset.preset, ...(theme.mode && { mode: theme.mode }) };
     } else if (custom) {
-      theme = { ...structuredClone(customThemes[Number(custom.dataset.custom)].theme), ...(theme.mode && { mode: theme.mode }) };
+      const { name, theme: look } = customThemes[Number(custom.dataset.custom)];
+      theme = { ...structuredClone(look), name, ...(theme.mode && { mode: theme.mode }) };
+    } else if (choice?.dataset.set === "mode") {
+      // Light or dark is how you view it, not part of the preset
+      theme.mode = choice.dataset.value;
+      if (theme.mode === "auto") delete theme.mode;
     } else if (choice) {
+      own();
       theme[choice.dataset.set] = choice.dataset.value;
-      if (choice.dataset.set === "mode" && choice.dataset.value === "auto") delete theme.mode;
     } else if (target.closest("[data-reset-colors]")) {
+      own();
       delete theme.colors;
     } else if (target.closest("[data-browse-image]")) {
       const image = await pickIcon("");
       if (image === null) return;
+      own();
       theme.image = image;
     } else return;
     fill();
     emit();
   });
   container.addEventListener("input", ({ target }) => {
-    if (target.dataset.color) {
+    if (target.dataset.rename !== undefined) {
+      const name = target.value.trim();
+      if (!name || customThemes.some((custom) => custom.name === name)) return;
+      customThemes.find((custom) => custom.name === theme.name).name = name;
+      theme.name = name;
+    } else if (target.dataset.color) {
+      own();
       const [scheme, key] = target.dataset.color.split(".");
       theme.colors = { ...theme.colors, [scheme]: { ...theme.colors?.[scheme], [key]: target.value } };
     } else if (target.dataset.key) {
+      own();
       theme[target.dataset.key] = target.type === "range" ? Number(target.value) : target.value.trim();
     } else return;
     fill();
     emit();
   });
-  $(".te-save", container).addEventListener("submit", (event) => {
-    event.preventDefault();
-    const name = event.target.elements.name.value.trim();
-    const { mode, ...look } = theme;
-    customThemes = [...customThemes.filter((custom) => custom.name !== name), { name, theme: look }];
-    event.target.reset();
+  $("[data-css-file]", container).addEventListener("change", async ({ target }) => {
+    const file = target.files[0];
+    target.value = "";
+    if (!file) return;
+    own();
+    theme.css = await file.text();
     fill();
     emit();
   });

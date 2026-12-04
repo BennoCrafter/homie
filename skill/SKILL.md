@@ -1,6 +1,6 @@
 ---
 name: homie
-description: Operate a home server managed by homie (compose apps in ~/srv on a Mac). Use when adding, updating, debugging or backing up self-hosted apps, editing the portal, or when the user mentions homie, their home server, minibob, srv or the portal.
+description: Operate a home server managed by homie (compose apps in ~/srv on a Mac). Use when adding, updating, debugging or backing up self-hosted apps, editing the portal or its look (themes, custom CSS), or when the user mentions homie, their home server, minibob, srv or the portal.
 ---
 
 # homie
@@ -35,6 +35,10 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
 3. If the app has a database, add `backup.sh` that dumps it into `$BACKUP` (see existing apps for examples).
 4. `homie up <app>`, then check `homie status` and the app's URL.
 5. Adjust the portal entry (name, description, icon, group) on `http://<server>/?edit` or in `data/portal/config.json`.
+
+## Change how the portal looks
+
+Themes (presets, colors, card style, background, font) are set in `/admin#appearance` or with *Theme* in `/?edit`. For anything beyond that, such as the layout inside the tiles or a whole new look, write custom CSS for the theme: see [portal-css.md](portal-css.md).
 
 ## Update, restart, roll back
 

@@ -1,7 +1,8 @@
 /**
  * Themes: config.json's `theme` picks a preset and overrides parts of it:
  *   { preset, mode: auto|light|dark, colors: { light: {...}, dark: {...} }, card, radius, iconSize,
- *     background: solid|gradient|image, image, blur, dim, font, density }
+ *     background: solid|gradient|image, image, blur, dim, font, density, css, name }
+ * `css` is the user's own stylesheet, `name` the customThemes entry the theme belongs to (js/themeeditor.js).
  * applyTheme() turns that into CSS variables plus data-* attributes on <html> (see "Themes" in style.css).
  * Admin and status only take colors and font (`full: false`); cards and background are the dashboard's.
  */
@@ -97,7 +98,9 @@ export function applyTheme(theme, { full = true } = {}) {
     style.id = "theme";
     document.head.append(style);
   }
-  style.textContent = css;
+  // Custom CSS goes on every page (<html data-page> tells them apart); ?nocss leaves it out to rescue a broken one
+  const custom = theme?.css && !new URLSearchParams(location.search).has("nocss") ? `\n/* custom */\n${theme.css}` : "";
+  style.textContent = css + custom;
   for (const [key, value] of Object.entries({ card: t.card, density: t.density, background: t.image || t.background !== "image" ? t.background : "solid" })) {
     if (full) root.dataset[key] = value;
     else delete root.dataset[key];
