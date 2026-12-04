@@ -54,10 +54,30 @@ def primary_service(app_services):
 
 
 def installed_version(name):
-    """Version of the app's main image as pulled right now."""
+    """Version of the app's main image as pulled right now; for an app built from its own git clone, its commit."""
     app_services = services(name)
     image = app_services.get(primary_service(app_services), {}).get("image")
-    return local_image(image)[0] if image else None
+    return source_commit(name) or (local_image(image)[0] if image else None)
+
+
+# An app folder that is a git clone of its own is built from that source: its version is a commit.
+def source_git(name, *args):
+    return subprocess.run(["git", "-C", str(APPS_DIR / name), *args], capture_output=True, text=True)
+
+
+def source_commit(name, ref="HEAD"):
+    if not (APPS_DIR / name / ".git").exists():
+        return None
+    return source_git(name, "rev-parse", "--short", ref).stdout.strip() or None
+
+
+def pull_source(name):
+    """git pull (fast-forward only) for an app built from its own clone; (ok, output). Other apps: nothing to do."""
+    if not source_commit(name):
+        return True, ""
+    result = source_git(name, "pull", "--ff-only")
+    print(result.stdout + result.stderr, end="", flush=True)
+    return result.returncode == 0, result.stdout + result.stderr
 
 
 def check_app(name):
@@ -76,6 +96,12 @@ def check_app(name):
         if service == primary:
             result["version"] = version
             result["latest"] = latest if newer else None
+    if commit := source_commit(name):  # built from its clone: newer when its upstream has commits it lacks
+        source_git(name, "fetch", "-q")
+        behind = source_git(name, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
+        result["version"] = commit
+        if behind not in ("", "0"):
+            result.update(latest=source_commit(name, "@{u}"), updateAvailable=True)
     states = [c.get("State") for c in containers(name)]
     result["running"] = bool(states) and all(state == "running" for state in states)
     return result

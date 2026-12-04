@@ -41,7 +41,7 @@ Apps
 
 Updates
   check   [app]         Look for newer images (no pull) and new homie releases
-  update  [app]         Pull new images and recreate
+  update  [app]         Pull new images (an app that is a git clone: git pull, rebuild) and recreate
   auto-update           Update apps with Auto enabled in the portal (nightly)
   self-update           Upgrade homie via Homebrew and restart the portal
 
@@ -96,12 +96,16 @@ def require_app(name):
 
 
 def update(name):
-    """Pull and recreate one app, recording the result for the portal."""
+    """Pull and recreate one app, recording the result for the portal. An app that is its own git
+    clone is pulled with git and rebuilt from that source."""
     before = checks.installed_version(name)
     set_status(name, state="running", at=int(time.time()))
-    good, output = compose(name, "pull", capture=True)
+    good, output = checks.pull_source(name)
     if good:
-        good, more = compose(name, "up", "-d", "--remove-orphans", capture=True)
+        good, more = compose(name, "pull", capture=True)
+        output += more
+    if good:
+        good, more = compose(name, "up", "-d", "--build", "--remove-orphans", capture=True)
         output += more
     set_status(name, state="ok" if good else "failed", at=int(time.time()), **(checks.check_app(name) if good else {}))
     after = checks.installed_version(name) if good else None

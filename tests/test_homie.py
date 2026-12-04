@@ -79,6 +79,25 @@ class VersionTest(unittest.TestCase):
             result = checks.check_app("x")
         self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, True))
 
+    def test_app_built_from_its_own_clone(self):
+        apps_dir = Path(tempfile.mkdtemp())
+        git = lambda cwd, *args: __import__("subprocess").run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+        origin = apps_dir.parent / f"{apps_dir.name}-origin"
+        git(apps_dir.parent, "init", "-q", "-b", "main", str(origin))
+        git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
+        git(apps_dir, "clone", "-q", str(origin), "web")
+        git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two")
+        with mock.patch.object(checks, "APPS_DIR", apps_dir), \
+             mock.patch.object(checks, "services", return_value={"web": {"build": "."}}), \
+             mock.patch.object(checks, "containers", return_value=[{"State": "running"}]):
+            result = checks.check_app("web")
+            self.assertTrue(result["updateAvailable"])
+            self.assertNotEqual(result["version"], result["latest"])
+            self.assertEqual(checks.pull_source("web")[0], True)
+            self.assertEqual(checks.installed_version("web"), result["latest"])
+            self.assertFalse(checks.check_app("web")["updateAvailable"])
+            self.assertEqual(checks.pull_source("other"), (True, ""))  # not a clone: nothing to pull
+
 
 class PortalTest(unittest.TestCase):
     def test_read_log_newest_first_skips_bad_lines(self):
