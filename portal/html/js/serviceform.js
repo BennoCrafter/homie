@@ -5,7 +5,8 @@
 import { saveConfig } from "./config.js";
 import { ask } from "./confirm.js";
 import { pickIcon } from "./iconpicker.js";
-import { serviceIconHtml } from "./icons.js";
+import { lucideGlyph, serviceIconHtml } from "./icons.js";
+import { enhanceSelect } from "./menu.js";
 import { groupServices, serviceUrl } from "./portal.js";
 import { $, escapeHtml } from "./util.js";
 
@@ -68,6 +69,12 @@ document.body.append(dialog);
 
 const form = $("form", dialog);
 let current = null; // { config, index, done }
+enhanceSelect(form.elements.app, {
+  icon: (app) => {
+    const service = current?.config.services.find((s) => s.app === app);
+    return `<span class="icon">${app ? serviceIconHtml(service || { name: app, icon: "lucide:box" }) : lucideGlyph("circle-off")}</span>`;
+  },
+});
 
 /** `defaults` prefill a new service (index null), e.g. { name, app } from an app's page in /admin. */
 export function editService(config, index, defaults = {}) {

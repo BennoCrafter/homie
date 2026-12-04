@@ -4,6 +4,7 @@
  * requests; homie on the host does the work and writes the results back, which we poll for.
  */
 import { ask } from "./confirm.js";
+import { enhanceSelect } from "./menu.js";
 import { lucideGlyph, serviceIconHtml } from "./icons.js";
 import { serviceUrl } from "./portal.js";
 import { $, escapeHtml } from "./util.js";
@@ -60,6 +61,7 @@ export function installUpdates() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
   });
+  enhanceSelect($("#history-filter"), { icon: (app) => `<span class="icon">${app ? entryIcon(app) : lucideGlyph("layers")}</span>` });
   refresh();
 }
 
@@ -398,7 +400,7 @@ function renderHistory() {
   const filter = $("#history-filter");
   const selected = filter.value;
   const apps = [...new Set(state.log.map((entry) => entry.app))].sort();
-  filter.innerHTML = `<option value="">All apps</option>` + apps.map((app) => `<option>${escapeHtml(app)}</option>`).join("");
+  filter.innerHTML = `<option value="">All apps</option>` + apps.map((app) => `<option value="${escapeHtml(app)}">${escapeHtml(app === "all" ? "Whole server" : serviceOf(app)?.name || app)}</option>`).join("");
   filter.value = apps.includes(selected) ? selected : "";
   const today = state.log.filter((entry) => sameDay(entry.at, Date.now() / 1000)).length;
   $("#history-today").textContent = today ? `${today} today` : "";
@@ -442,9 +444,8 @@ function historyHtml(entry) {
     entry.source ? `via ${escapeHtml(entry.source)}` : "",
     new Date(entry.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
   ].filter(Boolean);
-  const icon = state.status[entry.app] ? appIcon(entry.app) : lucideGlyph(entry.app === "homie" ? "house" : "server");
   const row = `
-    <span class="icon">${icon}</span>
+    <span class="icon">${entryIcon(entry.app)}</span>
     <span class="event-text">
       <span class="event-what">${historyLabel(entry)}${failed ? ` <span class="tag bad">FAILED</span>` : ""}</span>
       <span class="event-details">${details.join(" · ")}</span>
@@ -453,6 +454,10 @@ function historyHtml(entry) {
   return entry.output
     ? `<li class="${failed ? "failed" : ""}"><details><summary class="event">${row}<span class="event-more">Output</span></summary><pre class="log-output">${escapeHtml(entry.output)}</pre></details></li>`
     : `<li class="${failed ? "failed" : ""}"><div class="event">${row}</div></li>`;
+}
+
+function entryIcon(app) {
+  return state.status[app] ? appIcon(app) : lucideGlyph(app === "homie" ? "house" : "server");
 }
 
 const FAILED_WORDS = {
