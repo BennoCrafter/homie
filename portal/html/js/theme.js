@@ -13,14 +13,42 @@ export const BACKGROUNDS = ["solid", "gradient", "image"];
 export const FONTS = { system: "System", rounded: "Rounded", serif: "Serif", mono: "Mono" };
 export const DENSITIES = ["compact", "normal", "roomy"];
 
+const ROUNDED_FONT_URL = "https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700&display=swap";
+
 const FONT_STACKS = {
   system: `system-ui, -apple-system, "Segoe UI", sans-serif`,
-  rounded: `ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif`,
+  rounded: `ui-rounded, "Nunito", "SF Pro Rounded", system-ui, sans-serif`,
   serif: `ui-serif, "New York", "Iowan Old Style", Georgia, serif`,
   mono: `ui-monospace, "SF Mono", Menlo, Consolas, monospace`,
 };
 
-const BASE = { card: "bordered", radius: 10, iconSize: 36, background: "solid", image: "", blur: 0, dim: 0, font: "system", density: "normal" };
+const BASE = { card: "bordered", radius: 10, iconSize: 36, background: "solid", image: "", blur: 0, dim: 0, font: "system", density: "normal", css: "" };
+
+// Grid tiles with the icon in the middle and the text centered under it
+const CENTERED_CSS = `/* Tile content stacked and centered (grid view) */
+[data-page="dashboard"] body[data-view="grid"] .service-link {
+  align-items: center;
+  text-align: center;
+  padding-top: 4px;
+}
+
+/* The icon a bit larger than in a list, as the tile's centerpiece */
+[data-page="dashboard"] body[data-view="grid"] .service .icon {
+  width: calc(var(--icon-size, 36px) * 1.3);
+  height: calc(var(--icon-size, 36px) * 1.3);
+  margin-bottom: 2px;
+  border-radius: calc(var(--radius) + 2px);
+}
+
+[data-page="dashboard"] body[data-view="grid"] .service-text {
+  text-align: center;
+}
+
+[data-page="dashboard"] body[data-view="grid"] .service-address {
+  align-self: center;
+  opacity: 0.8;
+}
+`;
 
 export const PRESETS = {
   default: {
@@ -51,6 +79,12 @@ export const PRESETS = {
     light: { bg: "#f4efe6", card: "#fbf8f2", fg: "#2b2620", muted: "#7a6f62", line: "#e4dccd", accent: "#b3541e" },
     dark: { bg: "#1d1a16", card: "#26221d", fg: "#efe8dc", muted: "#a89c8a", line: "#383128", accent: "#e0874f" },
     card: "minimal", font: "serif", density: "roomy", iconSize: 44,
+  },
+  centered: {
+    name: "Centered",
+    light: { bg: "#f5f5f4", card: "#ffffff", fg: "#1c1c1e", muted: "#6b6b70", line: "#e2e2df", accent: "#2f6f4f" },
+    dark: { bg: "#161617", card: "#1f1f21", fg: "#f2f2f2", muted: "#9a9aa0", line: "#2e2e31", accent: "#6fc59a" },
+    radius: 14, font: "rounded", css: CENTERED_CSS,
   },
   neon: {
     name: "Neon",
@@ -99,8 +133,12 @@ export function applyTheme(theme, { full = true } = {}) {
     document.head.append(style);
   }
   // Custom CSS goes on every page (<html data-page> tells them apart); ?nocss leaves it out to rescue a broken one
-  const custom = theme?.css && !new URLSearchParams(location.search).has("nocss") ? `\n/* custom */\n${theme.css}` : "";
+  const custom = t.css && !new URLSearchParams(location.search).has("nocss") ? `\n/* custom */\n${t.css}` : "";
   style.textContent = css + custom;
+  // Only Safari has a rounded system font; elsewhere it comes from Google Fonts (icons come from a CDN too)
+  if (t.font === "rounded" && !document.querySelector("#rounded-font")) {
+    document.head.insertAdjacentHTML("beforeend", `<link id="rounded-font" rel="stylesheet" href="${ROUNDED_FONT_URL}">`);
+  }
   for (const [key, value] of Object.entries({ card: t.card, density: t.density, background: t.image || t.background !== "image" ? t.background : "solid" })) {
     if (full) root.dataset[key] = value;
     else delete root.dataset[key];

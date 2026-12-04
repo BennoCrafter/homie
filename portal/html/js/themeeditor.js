@@ -6,12 +6,13 @@
  * Built-in presets stay as they are: the first change to one makes the user's own copy ("My Nord"),
  * named in `theme.name` and kept in customThemes; later changes update that copy.
  */
+import { ask } from "./confirm.js";
 import { pickIcon } from "./iconpicker.js";
 import { BACKGROUNDS, CARD_STYLES, COLOR_KEYS, DENSITIES, FONTS, PRESETS, resolveTheme } from "./theme.js";
 import { $, escapeHtml } from "./util.js";
 
 const COLOR_NAMES = { bg: "Background", card: "Cards", fg: "Text", muted: "Secondary text", line: "Borders", accent: "Accent" };
-const OVERRIDES = ["card", "radius", "iconSize", "background", "image", "blur", "dim", "font", "density"];
+const OVERRIDES = ["card", "radius", "iconSize", "background", "image", "blur", "dim", "font", "density", "css"];
 const capital = (word) => word[0].toUpperCase() + word.slice(1);
 
 export function installThemeEditor(container, { get, set }) {
@@ -21,11 +22,12 @@ export function installThemeEditor(container, { get, set }) {
   const own = () => {
     if (!theme.name) addTheme(`My ${PRESETS[theme.preset]?.name || "theme"}`);
   };
-  // A new theme of the user's, starting from the current look
-  const addTheme = (base) => {
+  // A new theme of the user's, starting from `look` (the current one unless given)
+  const addTheme = (base, from = theme) => {
     let name = base;
     for (let i = 2; customThemes.some((custom) => custom.name === name); i++) name = `${base} ${i}`;
-    const { name: _, mode, ...look } = theme;
+    const { name: _, mode: __, ...look } = from;
+    const { mode } = theme;
     customThemes.push({ name, theme: structuredClone(look) });
     theme = { ...look, name, ...(mode && { mode }) };
   };
@@ -39,7 +41,7 @@ export function installThemeEditor(container, { get, set }) {
       if (theme.colors && !Object.keys(colors).length) delete theme.colors[scheme];
     }
     if (theme.colors && !Object.keys(theme.colors).length) delete theme.colors;
-    if (!theme.css) delete theme.css;
+    if (!theme.css && !PRESETS[theme.preset]?.css) delete theme.css; // "" stays when it clears a preset's CSS
     if (theme.name) {
       const { mode, name, ...look } = theme;
       const custom = customThemes.find((c) => c.name === name);
@@ -150,13 +152,13 @@ export function installThemeEditor(container, { get, set }) {
     const custom = target.closest("[data-custom]");
     const remove = target.closest("[data-remove]");
     const choice = target.closest("[data-set]");
-    if (remove) {
-      forget(customThemes[Number(remove.dataset.remove)].name);
+    const doomed = remove ? customThemes[Number(remove.dataset.remove)].name : target.closest("[data-delete-own]") && theme.name;
+    if (doomed) {
+      if (!(await ask({ title: `Delete ${doomed}?`, message: "Your theme and its custom CSS are gone for good.", confirm: "Delete", danger: true }))) return;
+      forget(doomed);
     } else if (target.closest("[data-new-theme]")) {
-      addTheme("New theme");
+      addTheme("New theme", { preset: "default" });
       setTimeout(() => $("[data-rename]", container).select()); // name it right away
-    } else if (target.closest("[data-delete-own]")) {
-      forget(theme.name);
     } else if (preset) {
       theme = { preset: preset.dataset.preset, ...(theme.mode && { mode: theme.mode }) };
     } else if (custom) {
