@@ -555,7 +555,13 @@ details summary {
 .pill.tone-ok     { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
 .pill.tone-update { background: var(--accent); color: var(--bg); }
 .pill.tone-bad    { background: color-mix(in srgb, var(--down) 14%, transparent); color: var(--down); }
-.pill.tone-busy   { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.pill.tone-busy   { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
+.pill.tone-busy::before {
+  content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .35em; vertical-align: -.05em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ==========================================================================
    Admin: sidebar + one section at a time

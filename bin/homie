@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -69,6 +70,7 @@ def wait_docker():
         sys.exit("Docker engine not available (is OrbStack running?)")
 
 
+CHECK_WORKERS = 4
 REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch")
 
 
@@ -131,9 +133,16 @@ def check(target=""):
     names = [target] if target else apps()
     before = read_json(STATUS_PATH, {})
     newly = []
-    for name in names:
+
+    def check_one(name):
         result = checks.check_app(name)
-        set_status(name, **result)
+        set_status(name, **result)  # right away, so the portal shows each app as it's done
+        return name, result
+
+    # Each check mostly waits on registries and GitHub, so run a few at once
+    with ThreadPoolExecutor(CHECK_WORKERS) as pool:
+        results = list(pool.map(check_one, names))
+    for name, result in results:
         print(f"{name:<24} {result['version'] or '?':<16} {'→ ' + (result['latest'] or 'newer image') if result['updateAvailable'] else 'up to date'}")
         if result["updateAvailable"] and not before.get(name, {}).get("updateAvailable"):
             newly.append(name)

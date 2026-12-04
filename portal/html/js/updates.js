@@ -149,6 +149,9 @@ function appIcon(name) {
 /** One-line state of an app: [text, tone] with tone ok, update, busy or bad. */
 function appState(name, app) {
   if (busy("update", name)) return ["Updating…", "busy"];
+  // A check of all apps writes each one as it's done
+  const checkAt = pending.get(`check@${name}`) ?? pending.get("check@all");
+  if (checkAt && !(app.checkedAt >= checkAt)) return ["Checking…", "busy"];
   if (app.state === "failed") return [`Update failed ${timeAgo(app.at)}`, "bad"];
   if (app.running === false) return ["Stopped", "bad"];
   if (app.updateAvailable) {
@@ -161,10 +164,9 @@ function appState(name, app) {
 function renderApps() {
   const apps = Object.entries(state.status).sort(([a], [b]) => a.localeCompare(b));
   const checked = Math.max(0, ...apps.map(([, app]) => app.checkedAt || 0));
-  $("#checked-at").textContent = checked ? `checked ${timeAgo(checked)}` : "";
-  const checkButton = $('[data-action="check"][data-app="all"]');
-  checkButton.disabled = busy("check", "all");
-  checkButton.textContent = checkButton.disabled ? "Checking…" : "Check for updates";
+  const checking = busy("check", "all");
+  $("#checked-at").textContent = checking ? "" : checked ? `checked ${timeAgo(checked)}` : "";
+  $("#apps-check").innerHTML = actionButton("check", "all", checking ? "Checking…" : "Check for updates");
 
   $("#apps").innerHTML = apps.length
     ? `<div class="app-grid">${apps.map(([name, app]) => appCardHtml(name, app)).join("")}</div>`
