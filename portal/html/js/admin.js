@@ -1,16 +1,16 @@
 /**
  * /admin: one section at a time, picked by the URL hash (#apps, #app/<name>, #health, #history,
- * #settings). Apps, health and history come from updates.js; this file adds the routing and the
- * dashboard settings. Services are edited on the dashboard itself (/?edit).
+ * #settings). Apps, health and history come from updates.js; this file adds the routing, the
+ * dashboard settings and editing an app's dashboard services from its page (also possible on /?edit).
  */
 import { fetchConfigText, saveConfig } from "./config.js";
 import { pickIcon } from "./iconpicker.js";
 import { installIconFallback, serviceIconHtml } from "./icons.js";
 import { installUpdates, renderDetail, setServices } from "./updates.js";
-import { $ } from "./util.js";
+import { editService } from "./serviceform.js";
+import { $, escapeHtml } from "./util.js";
 
 const RELOAD_INTERVAL_MS = 15_000;
-const PAGE_FIELDS = ["title", "subtitle", "titleImage", "titleImageSize"];
 
 let lastConfigText = "";
 
@@ -40,53 +40,106 @@ async function loadConfig() {
 
 // ---- Settings ----
 
+/**
+ * Dashboard settings, one entry per top-level key of config.json. type: text (default), bool, icon
+ * (text + picker), size (a number means pixels). A key left empty, or a bool at its default, is dropped.
+ */
+const SETTINGS = [
+  { key: "title", label: "Title", help: "At the top of the dashboard and in the browser tab.", placeholder: "Portal" },
+  { key: "subtitle", label: "Subtitle", help: "A line under the title.", placeholder: "optional" },
+  { key: "titleImage", label: "Logo", help: "Next to the title: an image URL, a file like data/logo.png, or an icon.", type: "icon" },
+  { key: "titleImageSize", label: "Logo height", help: "Pixels (40) or any CSS length (3rem).", placeholder: "40", type: "size" },
+  { key: "statusCheck", label: "Status dots", help: "Show on each tile whether the service answers.", type: "bool", default: true },
+];
+const SAVE_DELAY_MS = 600;
+
+let saveTimer = null;
+
 async function fillSettings() {
   const config = JSON.parse(await fetchConfigText());
-  const form = $("#page-form");
-  for (const field of PAGE_FIELDS) form.elements[field].value = config[field] ?? "";
-  form.elements.statusCheck.checked = config.statusCheck !== false;
+  $("#settings").innerHTML = SETTINGS.map((setting) => {
+    const value = config[setting.key] ?? setting.default ?? "";
+    const id = `setting-${setting.key}`;
+    const input =
+      setting.type === "bool"
+        ? `<label class="switch"><input type="checkbox" id="${id}" data-key="${setting.key}" ${value ? "checked" : ""}><span></span></label>`
+        : `<input id="${id}" data-key="${setting.key}" value="${escapeHtml(value)}" placeholder="${escapeHtml(setting.placeholder || "")}" autocomplete="off">`;
+    const control =
+      setting.type === "icon"
+        ? `<span class="icon-input"><span class="icon" data-preview="${setting.key}"></span>${input}<button type="button" data-browse="${setting.key}">Browse…</button></span>`
+        : input;
+    return `
+      <div class="field">
+        <label for="${id}"><span class="field-name">${escapeHtml(setting.label)}</span><span class="muted">${escapeHtml(setting.help || "")}</span></label>
+        <div class="field-control${setting.type === "size" ? " short" : ""}">${control}</div>
+      </div>`;
+  }).join("");
   $("#settings-saved").textContent = "";
-  previewTitleImage();
+  previewIcons();
 }
 
-function previewTitleImage() {
-  const form = $("#page-form");
-  $("#title-image-preview").innerHTML = serviceIconHtml({ icon: form.elements.titleImage.value.trim() || "lucide:image", name: form.elements.title.value });
+function previewIcons() {
+  for (const box of document.querySelectorAll("#settings [data-preview]")) {
+    const value = $(`#setting-${box.dataset.preview}`).value.trim();
+    box.innerHTML = serviceIconHtml({ icon: value || "lucide:image", name: $("#setting-title")?.value || "" });
+  }
+}
+
+function settingValue(setting) {
+  const input = $(`#setting-${setting.key}`);
+  if (setting.type === "bool") return input.checked;
+  const value = input.value.trim();
+  return setting.type === "size" && /^\d+$/.test(value) ? Number(value) : value;
 }
 
 async function saveSettings() {
-  const form = $("#page-form");
-  // Read the file again right before saving, so services edited meanwhile are kept
-  const config = JSON.parse(await fetchConfigText());
-  for (const field of PAGE_FIELDS) {
-    const value = form.elements[field].value.trim();
-    if (!value) delete config[field];
-    else config[field] = field === "titleImageSize" && /^\d+$/.test(value) ? Number(value) : value;
-  }
-  if (form.elements.statusCheck.checked) delete config.statusCheck;
-  else config.statusCheck = false;
+  clearTimeout(saveTimer);
+  $("#settings-saved").textContent = "Saving…";
   try {
+    // Read the file again right before saving, so services edited meanwhile are kept
+    const config = JSON.parse(await fetchConfigText());
+    for (const setting of SETTINGS) {
+      const value = settingValue(setting);
+      if (value === "" || value === (setting.default ?? "")) delete config[setting.key];
+      else config[setting.key] = value;
+    }
     await saveConfig(config);
-    $("#settings-saved").textContent = "Saved.";
+    $("#settings-saved").textContent = "Saved";
   } catch (error) {
     $("#settings-saved").textContent = `Could not save: ${error.message}`;
   }
 }
 
-$("#page-form").addEventListener("submit", (event) => {
-  event.preventDefault();
+$("#settings").addEventListener("input", ({ target }) => {
+  previewIcons();
+  clearTimeout(saveTimer);
+  // Checkboxes save at once, typing once it pauses
+  if (target.type === "checkbox") saveSettings();
+  else saveTimer = setTimeout(saveSettings, SAVE_DELAY_MS);
+});
+$("#settings").addEventListener("click", async ({ target }) => {
+  const key = target.closest("[data-browse]")?.dataset.browse;
+  if (!key) return;
+  const input = $(`#setting-${key}`);
+  const icon = await pickIcon(input.value || $("#setting-title")?.value || "");
+  if (icon === null) return;
+  input.value = icon;
+  previewIcons();
   saveSettings();
 });
-$("#page-form").addEventListener("input", () => {
-  $("#settings-saved").textContent = "";
-  previewTitleImage();
-});
-$("#browse-title-image").addEventListener("click", async () => {
-  const form = $("#page-form");
-  const icon = await pickIcon(form.elements.titleImage.value || form.elements.title.value);
-  if (icon === null) return;
-  form.elements.titleImage.value = icon;
-  previewTitleImage();
+
+// ---- Services of an app, edited from its page ----
+
+document.addEventListener("click", async ({ target }) => {
+  const edit = target.closest("[data-edit-service]");
+  const add = target.closest("[data-add-service]");
+  if (!edit && !add) return;
+  const config = JSON.parse(await fetchConfigText());
+  const app = add?.dataset.addService;
+  const saved = edit
+    ? await editService(config, Number(edit.dataset.editService))
+    : await editService(config, null, { name: app, app });
+  if (saved) await loadConfig();
 });
 
 installIconFallback();

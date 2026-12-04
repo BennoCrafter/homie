@@ -43,10 +43,10 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 
 ### Admin
 `/admin` has a sidebar with one section at a time (the URL hash picks it, so links and Back work):
-- **Apps**: a card per app with its version and whether an update waits. A card opens the app's page (`#app/<name>`): installed and latest version, what's new (GitHub release notes back to the installed version, found via the image's `org.opencontainers.image.source` label, or the new commits for an app built from its own git clone), Update / Restart / Stop / Check, the nightly Auto toggle, live logs, the dashboard services linked to it and its history.
+- **Apps**: a card per app with its version and whether an update waits. A card opens the app's page (`#app/<name>`): installed and latest version, what's new (GitHub release notes back to the installed version, found via the image's `org.opencontainers.image.source` label, or the new commits for an app built from its own git clone), Check for updates / Update, Restart / Stop, the nightly Auto toggle, live logs, its history, and the dashboard services linked to it (edit them or add one right there).
 - **Health**: what `homie watch` last reported (every 5 min); *Check again* runs it right away.
-- **History**: updates and actions, newest first, with where they came from (`portal`, `schedule`, or `cli` for a terminal, SSH or an agent).
-- **Settings**: title, subtitle, logo and status dots of the dashboard.
+- **History**: updates and actions by day, newest first, with where they came from (`portal`, `schedule`, or `cli` for a terminal, SSH or an agent); filter by kind or app, click a failed one for its output.
+- **Settings**: title, subtitle, logo and status dots of the dashboard, saved as you type. A new setting is one entry in `SETTINGS` in `js/admin.js`.
 - **Edit dashboard** opens `/?edit` to add, edit and reorder services.
 
 The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
@@ -76,7 +76,7 @@ html/
     editmode.js      /?edit: drag to reorder, click to edit, add
     serviceform.js   service editor dialog
     portal.js        renders the service list + online check
-    admin.js         /admin entry point: sections by URL hash, dashboard settings
+    admin.js         /admin entry point: sections by URL hash, dashboard settings, editing an app's services
     updates.js       /admin apps, app page (release notes, live logs), health and history from /api/updates
     status.js        renders /status from /api/status
     icons.js         icon resolution (dashboard-icons, Lucide, emoji, URLs, favicon) + fallbacks

@@ -3,7 +3,7 @@
  * actions, live logs, history), health and history, all from /api/updates. The server only records
  * requests; homie on the host does the work and writes the results back, which we poll for.
  */
-import { serviceIconHtml } from "./icons.js";
+import { lucideGlyph, serviceIconHtml } from "./icons.js";
 import { serviceUrl } from "./portal.js";
 import { $, escapeHtml } from "./util.js";
 
@@ -12,6 +12,11 @@ const POLL_BUSY_MS = 3000;
 const POLL_IDLE_MS = 30_000;
 const LOG_WAIT_MS = 30_000;
 const LOG_FOLLOW_MS = 5000;
+// Lucide glyph shown on each action's button
+const ACTION_GLYPHS = {
+  check: "refresh-cw", update: "download", restart: "rotate-ccw", stop: "square", start: "play",
+  watch: "refresh-cw", "self-update": "download",
+};
 
 let state = { status: {}, auto: [], log: [], health: null };
 let services = [];
@@ -212,10 +217,14 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
     </div>
 
     <div class="action-bar">
-      ${actionButton("update", name, updating ? "Updating…" : app.updateAvailable ? `Update${app.latest ? ` to ${escapeHtml(app.latest)}` : ""}` : "Update", app.updateAvailable ? "primary" : "", updating)}
-      ${actionButton("restart", name, busy("restart", name) ? "Restarting…" : "Restart")}
-      ${actionButton(app.running === false ? "start" : "stop", name, app.running === false ? "Start" : "Stop")}
-      ${actionButton("check", name, busy("check", name) ? "Checking…" : "Check")}
+      <div class="button-group" aria-label="Updates">
+        ${actionButton("check", name, busy("check", name) ? "Checking…" : "Check for updates")}
+        ${actionButton("update", name, updating ? "Updating…" : app.updateAvailable ? `Update${app.latest ? ` to ${escapeHtml(app.latest)}` : ""}` : "Update", app.updateAvailable ? "primary" : "", updating)}
+      </div>
+      <div class="button-group" aria-label="Container">
+        ${actionButton("restart", name, busy("restart", name) ? "Restarting…" : "Restart")}
+        ${app.running === false ? actionButton("start", name, "Start") : actionButton("stop", name, "Stop", "danger")}
+      </div>
       <span class="spacer"></span>
       <label class="auto-toggle" title="Update automatically every night">
         <input type="checkbox" class="auto-input" data-app="${escapeHtml(name)}" ${state.auto.includes(name) ? "checked" : ""}> Update automatically every night
@@ -235,8 +244,19 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       <div class="card">
         <h2>On the dashboard</h2>
         ${linked.length
-          ? `<ul class="plain">${linked.map((service) => `<li><a href="${escapeHtml(serviceUrl(service))}" target="_blank" rel="noopener">${escapeHtml(service.name)}</a></li>`).join("")}</ul>`
-          : `<p class="muted">Not linked. Pick this app in a service's editor on <a href="./?edit">the dashboard</a>.</p>`}
+          ? `<ul class="linked">${linked
+              .map(
+                (service) => `
+            <li>
+              <span class="icon">${serviceIconHtml(service, service.index)}</span>
+              <span class="linked-text"><a href="${escapeHtml(serviceUrl(service))}" target="_blank" rel="noopener">${escapeHtml(service.name)}</a>
+                <span class="muted">${escapeHtml(service.desc || "")}</span></span>
+              <button type="button" class="small" data-edit-service="${service.index}">Edit</button>
+            </li>`,
+              )
+              .join("")}</ul>`
+          : `<p class="muted">Not on the dashboard yet.</p>`}
+        <button type="button" class="small add-service" data-add-service="${escapeHtml(name)}">+ Add to dashboard</button>
       </div>
     </div>
 
@@ -351,44 +371,108 @@ function renderHealth() {
 
 // ---- History ----
 
+const HISTORY_FILTERS = {
+  all: () => true,
+  updates: (entry) => ["update", "self-update"].includes(entry.action),
+  failed: (entry) => entry.state === "failed",
+};
+let historyFilter = "all";
+let historyKey = ""; // what the list was last rendered from, so a poll doesn't close an open output
+
 function renderHistory() {
   const filter = $("#history-filter");
   const selected = filter.value;
   const apps = [...new Set(state.log.map((entry) => entry.app))].sort();
   filter.innerHTML = `<option value="">All apps</option>` + apps.map((app) => `<option>${escapeHtml(app)}</option>`).join("");
   filter.value = apps.includes(selected) ? selected : "";
-  $("#history").innerHTML = historyListHtml(state.log.filter((entry) => !filter.value || entry.app === filter.value));
+  const today = state.log.filter((entry) => sameDay(entry.at, Date.now() / 1000)).length;
+  $("#history-today").textContent = today ? `${today} today` : "";
+  for (const button of document.querySelectorAll("[data-history-filter]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.historyFilter === historyFilter));
+  }
+  const entries = state.log.filter((entry) => (!filter.value || entry.app === filter.value) && HISTORY_FILTERS[historyFilter](entry));
+  const key = JSON.stringify([entries, services.map((s) => s.name)]);
+  if (key === historyKey) return;
+  historyKey = key;
+  $("#history").innerHTML = historyListHtml(entries);
 }
 
+document.addEventListener("click", ({ target }) => {
+  const button = target.closest("[data-history-filter]");
+  if (!button) return;
+  historyFilter = button.dataset.historyFilter;
+  renderHistory();
+});
+
+/** Entries under a heading per day, newest first (the log already is). */
 function historyListHtml(entries) {
-  return entries.length ? `<ul class="history">${entries.map(historyHtml).join("")}</ul>` : `<p class="muted">Nothing yet.</p>`;
+  if (!entries.length) return `<p class="empty">Nothing yet. Updates, restarts and checks show up here, from the portal, the schedule or a terminal.</p>`;
+  let day = "";
+  let html = "";
+  for (const entry of entries) {
+    const label = dayLabel(entry.at);
+    if (label !== day) {
+      html += `${day ? "</ul>" : ""}<h3 class="day">${escapeHtml(label)}</h3><ul class="history">`;
+      day = label;
+    }
+    html += historyHtml(entry);
+  }
+  return html + "</ul>";
 }
 
 function historyHtml(entry) {
-  const versions = entry.from || entry.to ? `<span class="mono">${escapeHtml(entry.from || "?")} → ${escapeHtml(entry.to || "?")}</span>` : "";
-  const output = entry.output ? `<details><summary>Output</summary><pre class="log-output">${escapeHtml(entry.output)}</pre></details>` : "";
-  return `
-    <li class="history-item ${entry.state === "failed" ? "failed" : ""}">
-      <span class="status-dot ${entry.state === "failed" ? "down" : "up"}"></span>
-      <span class="history-what">${historyLabel(entry)}${entry.state === "failed" ? " failed" : ""}</span>
-      ${versions}
-      ${entry.source ? `<span class="pill">${escapeHtml(entry.source)}</span>` : ""}
-      <span class="muted" title="${new Date(entry.at * 1000).toLocaleString()}">${timeAgo(entry.at)}</span>
-      ${output}
-    </li>`;
+  const failed = entry.state === "failed";
+  const details = [
+    entry.from || entry.to ? `<span class="mono">${escapeHtml(entry.from || "?")} → ${escapeHtml(entry.to || "?")}</span>` : "",
+    entry.source ? `via ${escapeHtml(entry.source)}` : "",
+    new Date(entry.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+  ].filter(Boolean);
+  const icon = state.status[entry.app] ? appIcon(entry.app) : lucideGlyph(entry.app === "homie" ? "house" : "server");
+  const row = `
+    <span class="icon">${icon}</span>
+    <span class="event-text">
+      <span class="event-what">${historyLabel(entry)}${failed ? ` <span class="tag bad">FAILED</span>` : ""}</span>
+      <span class="event-details">${details.join(" · ")}</span>
+    </span>`;
+  // Rows with command output open to show it
+  return entry.output
+    ? `<li class="${failed ? "failed" : ""}"><details><summary class="event">${row}<span class="event-more">Output</span></summary><pre class="log-output">${escapeHtml(entry.output)}</pre></details></li>`
+    : `<li class="${failed ? "failed" : ""}"><div class="event">${row}</div></li>`;
 }
 
-function historyLabel({ app, action }) {
-  if (action === "check") return app === "all" ? "Checked all apps for updates" : `Checked <strong>${escapeHtml(app)}</strong>`;
-  if (action === "self-update") return "Updated <strong>homie</strong>";
-  const name = state.status[app] ? `<a href="#app/${encodeURIComponent(app)}">${escapeHtml(app)}</a>` : escapeHtml(app);
-  return `<strong>${name}</strong> ${escapeHtml(action)}`;
+const FAILED_WORDS = {
+  update: "Update of", restart: "Restart of", stop: "Stop of", start: "Start of", up: "Start of", down: "Stop of",
+  backup: "Backup of", login: "Login to", "self-update": "Update of",
+};
+const ACTION_WORDS = {
+  update: "Updated", restart: "Restarted", stop: "Stopped", start: "Started", up: "Started", down: "Stopped",
+  backup: "Backed up", logs: "Read logs of", login: "Logged in to",
+};
+
+function historyLabel({ app, action, state: result }) {
+  const name = state.status[app] ? `<a href="#app/${encodeURIComponent(app)}">${escapeHtml(serviceOf(app)?.name || app)}</a>` : `<strong>${escapeHtml(app)}</strong>`;
+  if (action === "check") return app === "all" ? "Checked all apps for updates" : `Checked ${name} for updates`;
+  if (action === "self-update") return `${result === "failed" ? "Update of" : "Updated"} <strong>homie</strong>`;
+  if (action === "prune") return "Removed unused images";
+  return `${(result === "failed" ? FAILED_WORDS : ACTION_WORDS)[action] || escapeHtml(action)} ${name}`;
+}
+
+function sameDay(a, b) {
+  return new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
+}
+
+function dayLabel(seconds) {
+  const now = Date.now() / 1000;
+  if (sameDay(seconds, now)) return "Today";
+  if (sameDay(seconds, now - 86400)) return "Yesterday";
+  return new Date(seconds * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 }
 
 // ---- Helpers ----
 
 function actionButton(action, app, label, variant = "", disabled = busy(action, app)) {
-  return `<button type="button" class="${variant}" data-action="${action}" data-app="${escapeHtml(app)}" ${disabled ? "disabled" : ""}>${label}</button>`;
+  const glyph = ACTION_GLYPHS[action] ? lucideGlyph(ACTION_GLYPHS[action]) : "";
+  return `<button type="button" class="${variant}" data-action="${action}" data-app="${escapeHtml(app)}" ${disabled ? "disabled" : ""}>${glyph}${label}</button>`;
 }
 
 function safeUrl(url) {

@@ -1,6 +1,6 @@
 /**
  * Service editor dialog (add, edit, delete one service in config.services), used by the dashboard's
- * edit mode. editService() resolves with true once config.json was saved.
+ * edit mode and an app's page in /admin. editService() resolves with true once config.json was saved.
  */
 import { saveConfig } from "./config.js";
 import { pickIcon } from "./iconpicker.js";
@@ -74,8 +74,9 @@ document.body.append(dialog);
 const form = $("form", dialog);
 let current = null; // { config, index, done }
 
-export function editService(config, index) {
-  const service = index === null ? {} : config.services[index];
+/** `defaults` prefill a new service (index null), e.g. { name, app } from an app's page in /admin. */
+export function editService(config, index, defaults = {}) {
+  const service = index === null ? defaults : config.services[index];
   form.reset();
   for (const field of [...TEXT_FIELDS, "name", "port"]) form.elements[field].value = service[field] ?? "";
   form.elements.newTab.checked = !!service.newTab;
