@@ -66,6 +66,7 @@ default_config.json  template copied to DATA_DIR/config.json on first start
 html/
   index.html         page skeleton
   status.html        /status page
+  favicon.svg        tab icon
   admin.html         /admin page
   css/style.css      all styles (theme variables at the top)
   js/
