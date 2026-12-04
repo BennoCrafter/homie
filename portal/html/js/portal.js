@@ -13,12 +13,13 @@ export function renderPortal(config) {
 
   const visible = (config.services || []).filter((service) => !service.hidden);
   const container = $("#services");
+  const dots = config.statusCheck !== false;
 
   container.innerHTML = visible.length
-    ? groupServices(visible).map(groupHtml).join("")
+    ? groupServices(visible).map((group) => groupHtml(group, dots)).join("")
     : `<p class="message">No services yet. Add some in config.json.</p>`;
 
-  if (config.statusCheck !== false) checkReachability(container);
+  if (dots) checkReachability(container);
 }
 
 /**
@@ -54,16 +55,16 @@ export function groupServices(services) {
   return [...groups].map(([name, items]) => ({ name, items }));
 }
 
-function groupHtml({ name, items }) {
+function groupHtml({ name, items }, dots) {
   const heading = name ? `<h2 class="group-title">${escapeHtml(name)}</h2>` : "";
   return `
     <section class="group">
       ${heading}
-      <div class="service-list">${items.map(serviceHtml).join("")}</div>
+      <div class="service-list">${items.map((service) => serviceHtml(service, dots)).join("")}</div>
     </section>`;
 }
 
-function serviceHtml(service) {
+function serviceHtml(service, dots) {
   const url = serviceUrl(service);
   const target = service.newTab ? ` target="_blank" rel="noopener"` : "";
   const description = service.desc ? `<div class="service-desc">${escapeHtml(service.desc)}</div>` : "";
@@ -76,7 +77,7 @@ function serviceHtml(service) {
           ${description}
         </div>
         <span class="service-address">${escapeHtml(addressLabel(service, url))}</span>
-        <span class="status-dot" title="Checking…"></span>
+        ${dots ? `<span class="status-dot" title="Checking…"></span>` : ""}
       </a>
     </div>`;
 }
