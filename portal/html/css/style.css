@@ -114,25 +114,46 @@ h1 {
   font-size: 0.875rem;
 }
 
-.toolbar a {
-  color: var(--accent);
+.toolbar {
+  gap: 6px;
+}
+
+.toolbar > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.toolbar > a:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
 }
 
 .view-toggle {
   display: flex;
-  border: 1px solid var(--line);
+  margin-left: 6px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+.view-toggle button {
+  padding: 3px 10px;
   border-radius: 7px;
-  overflow: hidden;
+  background: transparent;
+  color: var(--muted);
 }
 
-
-.view-toggle button + button {
-  border-left: 1px solid var(--line);
-}
 
 .view-toggle button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
 }
 
 button:focus-visible,
@@ -240,13 +261,13 @@ a.service:hover {
 .status-dot.down { background: var(--down); }
 
 .badge {
-  margin-left: 2px;
-  padding: 1px 7px;
+  padding: 0 7px;
   border-radius: 99px;
   background: var(--accent);
   color: var(--bg);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 600;
+  line-height: 1.6;
 }
 
 .badge.problem {
@@ -417,7 +438,10 @@ button:disabled {
 }
 
 /* Segmented controls: buttons inside share one border */
-.view-toggle button,
+.view-toggle button {
+  border: 0;
+}
+
 .segmented button {
   border: 0;
   border-radius: 0;
