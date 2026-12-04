@@ -11,7 +11,8 @@ export function renderPortal(config) {
   $("#subtitle").textContent = config.subtitle || "";
   renderTitleImage(config.titleImage, config.titleImageSize, title);
 
-  const visible = (config.services || []).filter((service) => !service.hidden);
+  // Remember each service's place in config.services: the favicon fallback asks the server by index
+  const visible = (config.services || []).map((service, index) => ({ ...service, index })).filter((service) => !service.hidden);
   const container = $("#services");
   const dots = config.statusCheck !== false;
 
@@ -71,7 +72,7 @@ function serviceHtml(service, dots) {
   return `
     <div class="service">
       <a class="service-link" href="${escapeHtml(url)}"${target}>
-        <div class="icon">${serviceIconHtml(service)}</div>
+        <div class="icon">${serviceIconHtml(service, service.index)}</div>
         <div class="service-text">
           <div class="service-name">${escapeHtml(service.name)}</div>
           ${description}

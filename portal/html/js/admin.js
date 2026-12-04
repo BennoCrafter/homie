@@ -4,6 +4,7 @@
  */
 import { fetchConfigText } from "./config.js";
 import { installIconFallback, serviceIconHtml } from "./icons.js";
+import { pickIcon } from "./iconpicker.js";
 import { addressLabel, groupServices, serviceUrl } from "./portal.js";
 import { installUpdates, knownApps } from "./updates.js";
 import { $, escapeHtml } from "./util.js";
@@ -65,7 +66,7 @@ function rowHtml(service, index) {
   return `
     <li class="edit-row${service.hidden ? " is-hidden" : ""}" draggable="true" data-index="${index}">
       <span class="drag-handle" aria-hidden="true">⠿</span>
-      <div class="icon">${serviceIconHtml(service)}</div>
+      <div class="icon">${serviceIconHtml(service, index)}</div>
       <div class="service-text">
         <div class="service-name">${escapeHtml(service.name)}</div>
         <div class="service-desc">${escapeHtml(addressLabel(service, serviceUrl(service)))}${tags.map((t) => ` · ${escapeHtml(t)}`).join("")}</div>
@@ -225,6 +226,13 @@ $("#add-service").addEventListener("click", () => openServiceDialog(null));
 $("#edit-page").addEventListener("click", openPageDialog);
 $("#service-form").elements.icon.addEventListener("input", updateIconPreview);
 $("#service-form").elements.name.addEventListener("input", updateIconPreview);
+$("#browse-icons").addEventListener("click", async () => {
+  const form = $("#service-form");
+  const icon = await pickIcon(form.elements.icon.value || form.elements.name.value);
+  if (icon === null) return;
+  form.elements.icon.value = icon;
+  updateIconPreview();
+});
 
 $("#service-form").addEventListener("submit", (event) => {
   if (event.submitter?.value !== "save") return;

@@ -54,8 +54,9 @@ The portal has no Docker access and no password (keep it on your LAN or Tailscal
 - App logos from [dashboard-icons](https://dashboardicons.com): `"paperless-ngx"`, `"jellyfin"`, `"home-assistant"`, …
 - Generic icons from [Lucide](https://lucide.dev/icons): `"lucide:server"`, `"lucide:database"`, …
 - An emoji (`"📄"`) or an image URL.
+- Your own image: *Browse…* in the service editor uploads it to `icons/` in the data folder (`"data/icons/logo.png"`).
 
-Icons load from the jsDelivr CDN. If an icon can't load, the first letter of the name is shown instead.
+*Browse…* also searches all dashboard-icons logos and Lucide glyphs. With no icon set, the portal tries a dashboard-icons logo matching the name, then the service's own favicon (fetched by the portal server via `/api/favicon?i=<n>`), then shows the first letter of the name. Logos and glyphs load from the jsDelivr CDN.
 
 ## Development
 No build step: plain HTML, CSS and native ES modules.
@@ -75,7 +76,8 @@ html/
     admin.js         /admin entry point + service editor
     updates.js       /admin updates, health and history from /api/updates
     status.js        renders /status from /api/status
-    icons.js         icon resolution (dashboard-icons, Lucide, emoji, URLs) + fallbacks
+    icons.js         icon resolution (dashboard-icons, Lucide, emoji, URLs, favicon) + fallbacks
+    iconpicker.js    searchable icon grid + upload
     config.js        loads config.json
     util.js          small helpers ($, escapeHtml, slugify)
 ```

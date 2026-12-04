@@ -123,6 +123,15 @@ class PortalTest(unittest.TestCase):
             with self.assertRaises(IndexError):
                 server.service_index(bad)
 
+    def test_icon_links_prefer_apple_touch_icon(self):
+        html = '<link href="/f.png" rel="icon"><link rel=stylesheet href=x.css><link rel="apple-touch-icon" href="t.png">'
+        self.assertEqual(server.icon_links(html, "http://h:8/app/"), ["http://h:8/app/t.png", "http://h:8/f.png"])
+
+    def test_icon_names(self):
+        self.assertTrue(server.ICON_NAME.match("my-logo.svg"))
+        for bad in ("../x.png", "x.html", ".png", "a/b.png"):
+            self.assertFalse(server.ICON_NAME.match(bad))
+
 
 if __name__ == "__main__":
     unittest.main()

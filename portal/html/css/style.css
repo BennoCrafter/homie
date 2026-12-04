@@ -637,6 +637,77 @@ details summary {
   flex: 1;
 }
 
+/* ---- Icon picker ---- */
+
+dialog.icon-picker {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.picker-head input {
+  flex: 1 1 200px;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--line);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 6px;
+  height: min(420px, 55vh);
+  overflow-y: auto;
+  align-content: start;
+}
+
+.picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 8px;
+  font-size: 0.6875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.picker-item:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--fg);
+}
+
+.picker-more {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+label.button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
 @media (max-width: 560px) {
   .panel-head,
   .app-actions {

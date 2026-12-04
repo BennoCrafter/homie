@@ -23,6 +23,10 @@ nightly `homie auto-update`. GET /api/updates returns all of it.
 
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
+Icons: POST /api/icon?name=<file> stores the body in DATA_DIR/icons/ (served at
+/data/icons/), GET /api/icons lists them. GET /api/favicon?i=<n> fetches the
+favicon of the n-th service (in config order) from the service itself.
+
 Environment:
   PORT         port to listen on (default: 80)
   DATA_DIR     folder with config.json and images (default: ./data)
@@ -43,7 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 HTML_DIR = os.path.join(APP_DIR, "html")
@@ -62,6 +66,11 @@ HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-upd
 MAX_CONFIG_BYTES = 1_000_000
 # Compose app folder names; srv on the host also checks the name is a real app
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ICONS_DIR = os.path.join(DATA_DIR, "icons")
+ICON_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(png|jpe?g|gif|svg|webp|ico|avif)$", re.I)
+MAX_ICON_BYTES = 2_000_000
+# <link rel="apple-touch-icon" href=…> / rel="icon" / rel="shortcut icon"; attribute order varies
+ICON_LINK = re.compile(r"<link\b[^>]*>", re.I)
 
 PORT = int(os.environ.get("PORT", "80"))
 STATUS_HOST = os.environ.get("STATUS_HOST", "").strip()
@@ -74,8 +83,13 @@ INSECURE_SSL.verify_mode = ssl.CERT_NONE
 
 
 class PortalHandler(SimpleHTTPRequestHandler):
+    cache_control = "no-cache"
+
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", self.cache_control)
+        if urlsplit(self.path).path.startswith(DATA_URL_PREFIX):
+            # Uploaded files (an SVG icon opened directly) must not run scripts on the portal's origin
+            self.send_header("Content-Security-Policy", "sandbox")
         super().end_headers()
 
     def do_GET(self):
@@ -89,6 +103,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "log": read_log(UPDATES_LOG_PATH, UPDATES_LOG_SHOWN),
                 "health": read_json(HEALTH_PATH, None),
             })
+        elif path == "/api/icons":
+            names = sorted(n for n in os.listdir(ICONS_DIR) if ICON_NAME.match(n)) if os.path.isdir(ICONS_DIR) else []
+            self.send_json(200, [f"data/icons/{name}" for name in names])
+        elif path == "/api/favicon":
+            self.send_favicon()
         else:
             super().do_GET()
 
@@ -98,6 +117,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
             return self.send_json(403, {"error": "missing X-Portal header"})
         if urlsplit(self.path).path == "/api/config":
             return self.save_config()
+        if urlsplit(self.path).path == "/api/icon":
+            return self.save_icon()
         match = re.fullmatch(r"/api/([a-z-]+)/([^/]+)", urlsplit(self.path).path)
         if not match or not APP_NAME.match(match[2]) or match[1] not in (*HOST_ACTIONS, "autoupdate"):
             return self.send_json(404, {"error": "unknown endpoint or app"})
@@ -135,6 +156,38 @@ class PortalHandler(SimpleHTTPRequestHandler):
             shutil.copyfile(CONFIG_PATH, CONFIG_PATH + ".bak")
         write_json(CONFIG_PATH, config)
         self.send_json(200, {"saved": True})
+
+    def save_icon(self):
+        name = (parse_qs(urlsplit(self.path).query).get("name") or [""])[0]
+        length = int(self.headers.get("Content-Length") or 0)
+        if not ICON_NAME.match(name):
+            return self.send_json(400, {"error": "name must be a file name ending in .png, .jpg, .svg, .webp, .gif, .ico or .avif"})
+        if not 0 < length <= MAX_ICON_BYTES:
+            return self.send_json(413, {"error": "icon must be at most 2 MB"})
+        os.makedirs(ICONS_DIR, exist_ok=True)
+        with open(os.path.join(ICONS_DIR, name), "wb") as file:
+            file.write(self.rfile.read(length))
+        self.send_json(200, {"icon": f"data/icons/{name}"})
+
+    def send_favicon(self):
+        """The service's own icon, fetched here so it works for any port or host the browser can't read."""
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as file:
+                services = json.load(file).get("services", [])
+            service = services[service_index((parse_qs(urlsplit(self.path).query).get("i") or [""])[0])]
+            request_host = urlsplit("//" + self.headers.get("Host", "localhost")).hostname or "localhost"
+            found = fetch_favicon(service_url(service, STATUS_HOST or request_host, self.headers.get("X-Forwarded-Proto", "http")))
+        except (OSError, ValueError, IndexError):
+            found = None
+        if not found:
+            return self.send_json(404, {"error": "no favicon"})
+        data, content_type = found
+        self.cache_control = "max-age=86400"
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def send_status_json(self):
         try:
@@ -209,6 +262,40 @@ def check_service(service: dict, host: str, protocol: str) -> dict:
         return {**result, "status": "down", "httpStatus": None, "latencyMs": None, "error": message}
     latency = round((time.monotonic() - started) * 1000)
     return {**result, "status": "up", "httpStatus": http_status, "latencyMs": latency, "error": None}
+
+
+def fetch(url: str, limit: int):
+    request = urllib.request.Request(url, headers={"User-Agent": "portal"})
+    with urllib.request.urlopen(request, timeout=STATUS_TIMEOUT_S, context=INSECURE_SSL) as response:
+        return response.read(limit), response.headers.get_content_type(), response.url
+
+
+def icon_links(html: str, base: str) -> list:
+    """Icon URLs a page declares, apple-touch-icon (bigger) first."""
+    links = []
+    for tag in ICON_LINK.findall(html):
+        rel = re.search(r"""rel\s*=\s*["']?([^"'>]+)""", tag, re.I)
+        href = re.search(r"""href\s*=\s*["']?([^"' >]+)""", tag, re.I)
+        if rel and href and {"icon", "apple-touch-icon"} & set(rel[1].lower().split()):
+            links.append((0 if "apple-touch-icon" in rel[1].lower() else 1, urljoin(base, href[1])))
+    return [url for _, url in sorted(links, key=lambda link: link[0])]
+
+
+def fetch_favicon(page_url: str):
+    """(bytes, content type) of the first icon that loads: declared ones, then /favicon.ico; None if none."""
+    try:
+        html, _, final_url = fetch(page_url, 512_000)
+        candidates = icon_links(html.decode("utf-8", "replace"), final_url)
+    except Exception:
+        final_url, candidates = page_url, []
+    for url in [*candidates, urljoin(final_url, "/favicon.ico")]:
+        try:
+            data, content_type, _ = fetch(url, MAX_ICON_BYTES)
+        except Exception:
+            continue
+        if data and (content_type.startswith("image/") or url.endswith(".ico")):
+            return data, content_type if content_type.startswith("image/") else "image/x-icon"
+    return None
 
 
 def service_index(value: str) -> int:
