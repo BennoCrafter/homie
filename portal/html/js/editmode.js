@@ -1,19 +1,24 @@
 /**
  * Dashboard edit mode (/?edit, opened from /admin): drag tiles to reorder them (the others make room
  * while dragging; dragging into another group moves the service there), click a tile to edit it, "+ Add service" for a new one.
- * Every change is saved to config.json right away.
+ * Every change is saved to config.json right away. "Theme" opens the theme controls in a side panel.
  */
 import { ask } from "./confirm.js";
 import { saveConfig } from "./config.js";
 import { groupServices } from "./portal.js";
+import { applyTheme } from "./theme.js";
+import { installThemeEditor } from "./themeeditor.js";
 import { editService } from "./serviceform.js";
 import { $ } from "./util.js";
+
+const SAVE_DELAY_MS = 600;
 
 /** `state.config` is the loaded config; `reload()` re-reads and re-renders it. */
 export function installEditMode(state, reload) {
   document.body.classList.add("editing");
   $(".toolbar").innerHTML = `
     <span class="muted">Drag to reorder · click to edit</span>
+    <button type="button" class="small" data-theme>Theme</button>
     <button type="button" class="small" data-add>+ Add service</button>
     <a class="button primary" href="./">Done</a>`;
 
@@ -34,7 +39,34 @@ export function installEditMode(state, reload) {
     reload(true);
   };
 
+  let themeTimer = null;
+  const panel = document.createElement("aside");
+  panel.className = "theme-panel";
+  panel.hidden = true;
+  panel.innerHTML = `<div class="theme-panel-head"><h2>Theme</h2><span class="spacer"></span><button type="button" class="small" data-theme>Close</button></div><div class="theme-editor"></div>`;
+  document.body.append(panel);
+  let themeEditor = null;
+  const toggleTheme = () => {
+    panel.hidden = !panel.hidden;
+    document.body.classList.toggle("theming", !panel.hidden);
+    if (panel.hidden) return;
+    if (themeEditor) return themeEditor.reload();
+    themeEditor = installThemeEditor($(".theme-editor", panel), {
+      get: () => ({ theme: state.config.theme, customThemes: state.config.customThemes }),
+      set: ({ theme, customThemes }) => {
+        state.config.theme = theme;
+        state.config.customThemes = customThemes;
+        if (!Object.keys(theme).length) delete state.config.theme;
+        if (!customThemes.length) delete state.config.customThemes;
+        applyTheme(theme);
+        clearTimeout(themeTimer);
+        themeTimer = setTimeout(save, SAVE_DELAY_MS);
+      },
+    });
+  };
+
   document.addEventListener("click", async ({ target }) => {
+    if (target.closest("[data-theme]")) return toggleTheme();
     const tile = target.closest("#services .service");
     const add = target.closest("[data-add]");
     if (!tile && !add) return;

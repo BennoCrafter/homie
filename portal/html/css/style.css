@@ -12,6 +12,7 @@
   --up: #2e9d5b;
   --down: #c2453d;
   --radius: 10px;
+  --density: 1;
 
   color-scheme: light dark;
 }
@@ -44,7 +45,7 @@
 
 body {
   margin: 0;
-  font: 0.9375rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 0.9375rem/1.45 var(--font, system-ui, -apple-system, "Segoe UI", sans-serif);
   background: var(--bg);
   color: var(--fg);
 }
@@ -196,7 +197,7 @@ summary:focus-visible {
 .service-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: calc(6px * var(--density));
 }
 
 .service {
@@ -204,7 +205,7 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -280,13 +281,13 @@ a.service:hover {
 body[data-view="grid"] .service-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 10px;
+  gap: calc(10px * var(--density));
 }
 
 body[data-view="grid"] .service {
   flex-direction: column;
   align-items: stretch;
-  padding: 12px;
+  padding: calc(12px * var(--density));
 }
 
 body[data-view="grid"] .service-link {
@@ -1378,12 +1379,14 @@ dialog.icon-picker {
   pointer-events: none;
 }
 
-.editing .service {
+/* body. outweighs the theme's card styles, which may hide the border */
+body.editing .service {
   cursor: grab;
   border-style: dashed;
+  border-color: color-mix(in srgb, var(--fg) 20%, transparent);
 }
 
-.editing .service:hover {
+body.editing .service:hover {
   border-color: var(--accent);
 }
 
@@ -1391,7 +1394,7 @@ dialog.icon-picker {
   opacity: 0.5;
 }
 
-.editing .service.dragging {
+body.editing .service.dragging {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border: 2px dashed var(--accent);
 }
@@ -1587,4 +1590,309 @@ fieldset.address label {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
+}
+
+/* ==========================================================================
+   Themes (js/theme.js sets the colors, --font, --radius, --icon-size and these attributes on <html>)
+   ========================================================================== */
+
+.service .icon {
+  width: var(--icon-size, 2.25rem);
+  height: var(--icon-size, 2.25rem);
+  font-size: calc(var(--icon-size, 2.25rem) * 0.5);
+}
+
+[data-density="compact"] { --density: 0.65; }
+[data-density="roomy"] { --density: 1.45; }
+
+[data-card="flat"] .service {
+  border-color: transparent;
+}
+
+[data-card="glass"] .service {
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+  border-color: color-mix(in srgb, var(--fg) 10%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+}
+
+[data-card="elevated"] .service {
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 20px rgb(0 0 0 / 0.08);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+[data-card="elevated"] .service:has(.service-link:hover) {
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.08), 0 12px 28px rgb(0 0 0 / 0.14);
+}
+
+[data-card="minimal"] .service {
+  background: transparent;
+  border-color: transparent;
+}
+
+[data-card="minimal"] .service:has(.service-link:hover) {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  border-color: transparent;
+}
+
+/* Hover keeps the accent border for the boxed styles only */
+:is([data-card="flat"], [data-card="elevated"]) .service:has(.service-link:hover) {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* Page background behind everything; blur and dim only touch the image */
+:is([data-background="gradient"], [data-background="image"]) body {
+  background: transparent;
+}
+
+:is([data-background="gradient"], [data-background="image"]) body::before {
+  content: "";
+  position: fixed;
+  inset: calc(var(--bg-blur, 0px) * -2);
+  z-index: -1;
+  background: var(--bg) linear-gradient(150deg, var(--bg) 20%, color-mix(in srgb, var(--accent) 28%, var(--bg)));
+}
+
+[data-background="image"] body::before {
+  background: var(--bg) var(--bg-image) center / cover no-repeat;
+  filter: blur(var(--bg-blur, 0px));
+}
+
+[data-background="image"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgb(0 0 0 / var(--bg-dim, 0));
+}
+
+/* ---- Theme editor (js/themeeditor.js): Admin › Appearance and the edit mode's Theme panel ---- */
+
+.appearance {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.theme-preview {
+  position: sticky;
+  top: 20px;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+/* The dashboard at twice the size, scaled down, so it shows its desktop layout */
+.theme-preview iframe {
+  width: 200%;
+  height: 200%;
+  border: 0;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+}
+
+.theme-editor section + section {
+  margin-top: 18px;
+}
+
+.theme-editor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.theme-editor h3 button {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.theme-editor h4 {
+  margin: 0 0 6px;
+  font-size: 0.8125rem;
+}
+
+.theme-editor .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.theme-editor .segmented button {
+  flex: 1;
+  justify-content: center;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.preset {
+  position: relative;
+}
+
+.preset > button[aria-pressed] {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 4px 6px;
+}
+
+.preset.active > button {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.preset-look {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 6px;
+}
+
+.preset-look i {
+  display: block;
+  height: 22px;
+  padding: 4px;
+  border: 1px solid;
+}
+
+.preset-look b {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.preset-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  padding: 0 6px;
+  border-radius: 99px;
+  line-height: 1.3;
+}
+
+.te-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.te-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 0.8125rem;
+}
+
+.te-color input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.te-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.8125rem;
+}
+
+.te-range input {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
+
+.te-range output {
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.te-image .icon-input {
+  display: flex;
+  gap: 6px;
+}
+
+.te-image .icon-input input {
+  flex: 1;
+}
+
+.te-save {
+  display: flex;
+  gap: 6px;
+}
+
+.te-save input {
+  flex: 1;
+}
+
+/* Edit mode: the same controls in a panel at the side of the dashboard */
+.theme-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  width: min(380px, 100vw);
+  overflow: auto;
+  padding: 16px 18px 32px;
+  color: var(--fg);
+  background: var(--card);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 40px rgb(0 0 0 / 0.12);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.theme-panel-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.theme-panel-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+@media (min-width: 900px) {
+  body.theming main {
+    margin-right: 380px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .appearance {
+    grid-template-columns: 1fr;
+  }
+
+  .theme-preview {
+    position: static;
+    order: -1;
+  }
 }

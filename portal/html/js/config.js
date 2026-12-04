@@ -5,6 +5,7 @@
  *   {
  *     title, titleImage, titleImageSize, subtitle,
  *     statusCheck: false,          // optional, hides the online dots
+ *     theme, customThemes,         // look of the pages, see js/theme.js
  *     services: [{ name, desc, port, path, host, protocol, url, icon, group, newTab, hidden }]
  *   }
  * Only `name` is required per service. See README.md for what each field does.

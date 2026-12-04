@@ -5,6 +5,7 @@
 import { fetchConfigText } from "./config.js";
 import { installIconFallback } from "./icons.js";
 import { renderError, renderPortal } from "./portal.js";
+import { applyCachedTheme, applyTheme } from "./theme.js";
 import { $ } from "./util.js";
 
 const RELOAD_INTERVAL_MS = 15_000;
@@ -21,6 +22,7 @@ async function reload(force = false) {
     if (text === lastConfigText && !force) return;
     state.config = JSON.parse(text);
     lastConfigText = text;
+    applyTheme(state.config.theme);
     renderPortal(state.config);
   } catch (error) {
     // Keep showing the last good config if a later reload fails (e.g. file mid-edit).
@@ -64,7 +66,12 @@ function savedView() {
   }
 }
 
+applyCachedTheme();
 installIconFallback();
+// Admin › Appearance shows this page in a frame and sends the theme being edited
+window.addEventListener("message", ({ origin, data }) => {
+  if (origin === location.origin && data?.theme) applyTheme(data.theme);
+});
 if (new URLSearchParams(location.search).has("edit")) {
   const { installEditMode } = await import("./editmode.js");
   installEditMode(state, reload);

@@ -55,7 +55,7 @@ With `[notify]` set, homie calls Home Assistant's REST API: failures (update, ba
 
 ## Portal
 
-`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` shows each app with its release notes, live logs, health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services. See [portal/README.md](portal/README.md).
+`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` shows each app with its release notes, live logs, health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
 
 ## Releasing
 

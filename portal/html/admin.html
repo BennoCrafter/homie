@@ -16,6 +16,7 @@
       <a href="#apps" data-section="apps">Apps <span class="badge" id="apps-badge" hidden></span></a>
       <a href="#health" data-section="health">Health <span class="badge problem" id="health-badge" hidden></span></a>
       <a href="#history" data-section="history">History</a>
+      <a href="#appearance" data-section="appearance">Appearance</a>
       <a href="#settings" data-section="settings">Settings</a>
     </nav>
     <div class="side-foot">
@@ -62,6 +63,18 @@
         <select id="history-filter" aria-label="Filter history by app"><option value="">All apps</option></select>
       </div>
       <div class="card" id="history"></div>
+    </section>
+
+    <section data-section="appearance">
+      <div class="section-head">
+        <h1>Appearance</h1>
+        <span class="muted" id="appearance-saved"></span>
+      </div>
+      <!-- Controls from js/themeeditor.js; the frame shows the dashboard with the theme being edited -->
+      <div class="appearance">
+        <div class="card theme-editor" id="theme-editor"></div>
+        <div class="theme-preview"><iframe id="theme-preview" title="Dashboard preview" tabindex="-1"></iframe></div>
+      </div>
     </section>
 
     <section data-section="settings">

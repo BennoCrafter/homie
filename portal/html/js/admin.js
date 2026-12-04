@@ -6,6 +6,8 @@
 import { fetchConfigText, saveConfig } from "./config.js";
 import { pickIcon } from "./iconpicker.js";
 import { installIconFallback, lucideGlyph, serviceIconHtml } from "./icons.js";
+import { applyCachedTheme, applyTheme } from "./theme.js";
+import { installThemeEditor } from "./themeeditor.js";
 import { installUpdates, renderDetail, setServices } from "./updates.js";
 import { editService } from "./serviceform.js";
 import { $, escapeHtml } from "./util.js";
@@ -23,6 +25,7 @@ function route() {
   }
   if (shown === "app") renderDetail(decodeURIComponent(app || ""));
   if (shown === "settings") fillSettings();
+  if (shown === "appearance") showAppearance();
   window.scrollTo(0, 0);
 }
 
@@ -34,6 +37,7 @@ async function loadConfig() {
     lastConfigText = text;
     const config = JSON.parse(text);
     setServices(config.services || []);
+    applyTheme(config.theme, { full: false });
     // Same logo and title as the dashboard's header
     $("#brand-title").textContent = config.title || "homie";
     if (config.titleImage) $("#brand-image").innerHTML = serviceIconHtml({ icon: config.titleImage, name: config.title || "" });
@@ -132,6 +136,47 @@ $("#settings").addEventListener("click", async ({ target }) => {
   saveSettings();
 });
 
+// ---- Appearance ----
+
+let themeEditor = null;
+let themeTimer = null;
+let appearance = {}; // { theme, customThemes } being edited
+
+async function showAppearance() {
+  const config = JSON.parse(await fetchConfigText());
+  appearance = { theme: config.theme, customThemes: config.customThemes };
+  const frame = $("#theme-preview");
+  if (!frame.src) frame.src = "./";
+  if (themeEditor) return themeEditor.reload();
+  themeEditor = installThemeEditor($("#theme-editor"), {
+    get: () => appearance,
+    set: (changed) => {
+      appearance = changed;
+      applyTheme(changed.theme, { full: false });
+      frame.contentWindow?.postMessage({ theme: changed.theme }, location.origin);
+      clearTimeout(themeTimer);
+      $("#appearance-saved").textContent = "";
+      themeTimer = setTimeout(() => saveTheme(changed), SAVE_DELAY_MS);
+    },
+  });
+}
+
+async function saveTheme({ theme, customThemes }) {
+  $("#appearance-saved").textContent = "Saving…";
+  try {
+    // Read the file again right before saving, so services edited meanwhile are kept
+    const config = JSON.parse(await fetchConfigText());
+    config.theme = theme;
+    config.customThemes = customThemes;
+    if (!Object.keys(theme).length) delete config.theme;
+    if (!customThemes.length) delete config.customThemes;
+    await saveConfig(config);
+    $("#appearance-saved").textContent = "Saved";
+  } catch (error) {
+    $("#appearance-saved").textContent = `Could not save: ${error.message}`;
+  }
+}
+
 // ---- Services of an app, edited from its page ----
 
 document.addEventListener("click", async ({ target }) => {
@@ -147,6 +192,7 @@ document.addEventListener("click", async ({ target }) => {
 });
 
 $("#edit-dashboard").insertAdjacentHTML("afterbegin", lucideGlyph("pencil"));
+applyCachedTheme({ full: false });
 installIconFallback();
 window.addEventListener("hashchange", route);
 await loadConfig();

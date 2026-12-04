@@ -9,7 +9,7 @@ homie up portal
 A tiny Python server (`server.py`, stdlib only) serves the app from `html/` and your data from `~/srv/data/portal`. `homie self-update` updates it together with homie.
 
 ## Configure
-Use *Edit dashboard* in `/admin` (opens `/?edit`: drag tiles to reorder, also into another group, click a tile to edit it, *+ Add service*), or edit `config.json` in the data folder. Open pages pick up changes automatically. 
+Use *Edit dashboard* in `/admin` (opens `/?edit`: drag tiles to reorder, the others make room as you drag, also into another group; click a tile to edit it; *+ Add service*; *Theme*), or edit `config.json` in the data folder. Open pages pick up changes automatically. 
 
 ```json
 {
@@ -46,6 +46,7 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 - **Apps**: a card per app with its version and whether an update waits. A card opens the app's page (`#app/<name>`): installed and latest version, what's new (GitHub release notes back to the installed version, found via the image's `org.opencontainers.image.source` label, or the new commits for an app built from its own git clone), Check for updates / Update, Restart / Stop, the nightly Auto toggle, live logs, its history, and the dashboard services linked to it (edit them or add one right there).
 - **Health**: what `homie watch` last reported (every 5 min); *Check again* runs it right away.
 - **History**: updates and actions by day, newest first, with where they came from (`portal`, `schedule`, or `cli` for a terminal, SSH or an agent); filter by kind or app, click a failed one for its output.
+- **Appearance**: the theme, with a live preview of the dashboard. Six presets (Default, Midnight, Nord, Solarized, Paper, Neon), light/dark or like the device, colors for both, card style (bordered, flat, glass, elevated, minimal), corners, icon size, background (solid, gradient, image with blur and darken), font and density; save your own as a preset. Stored as `theme` and `customThemes` in `config.json` (see `js/theme.js`). Admin and status take the colors and font; cards and background only change the dashboard. The same controls are under *Theme* in `/?edit`.
 - **Settings**: title, subtitle, logo and status dots of the dashboard, saved as you type. A new setting is one entry in `SETTINGS` in `js/admin.js`.
 - **Edit dashboard** opens `/?edit` to add, edit and reorder services.
 
@@ -73,7 +74,11 @@ html/
   css/style.css      all styles (theme variables at the top)
   js/
     main.js          entry point: loads config, polls for changes
-    editmode.js      /?edit: drag to reorder, click to edit, add
+    editmode.js      /?edit: drag to reorder, click to edit, add, theme panel
+    theme.js         presets and applying a theme (CSS variables + data-* on <html>)
+    themeeditor.js   theme controls (Admin › Appearance, edit mode's Theme panel)
+    menu.js          styled dropdown for a <select>
+    confirm.js       styled confirm/alert dialogs
     serviceform.js   service editor dialog
     portal.js        renders the service list + online check
     admin.js         /admin entry point: sections by URL hash, dashboard settings, editing an app's services

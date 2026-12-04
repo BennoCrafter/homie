@@ -4,7 +4,10 @@
  */
 import { fetchConfigText } from "./config.js";
 import { serviceUrl } from "./portal.js";
+import { applyCachedTheme, applyTheme } from "./theme.js";
 import { $, escapeHtml } from "./util.js";
+
+applyCachedTheme({ full: false });
 
 const STATUS_URL = "api/status";
 const REFRESH_INTERVAL_MS = 15_000;
@@ -20,6 +23,7 @@ async function refresh() {
   refreshing = true;
   try {
     const config = JSON.parse(await fetchConfigText());
+    applyTheme(config.theme, { full: false });
     const services = (config.services || []).filter((service) => !service.hidden);
     if (!$("#services .service-list") || $("#services .service-list").children.length !== services.length) {
       $("#services").innerHTML = services.length
