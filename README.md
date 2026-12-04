@@ -28,6 +28,7 @@ homie portal install && homie up
 | `homie new <app> [port]` | new app from a template, with a portal entry and a git commit |
 | `homie check` | newer images on the registry (compares digests, no pull) and new homie releases |
 | `homie update [app]` | pull and recreate |
+| `homie login <registry> <user>` | `docker login` for private images, e.g. `ghcr.io` with a token that can read packages (stdin or prompt) |
 | `homie backup`, `homie offsite` | run `backup.sh` scripts; rclone backups, `.env` files and chosen data to `[offsite] remote` |
 | `homie doctor` | every health check, with a hint how to fix what fails (`--json`) |
 | `homie self-update` | `brew upgrade homie` and restart the portal |

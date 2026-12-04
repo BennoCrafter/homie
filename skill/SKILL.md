@@ -39,6 +39,7 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
 ## Update, restart, roll back
 
 - `homie check` looks for new images without pulling; `homie update <app>` pulls and recreates; the portal's /admin has the same buttons plus a nightly Auto toggle.
+- Private images (e.g. `ghcr.io`): the user runs `homie login <registry> <user>` once (it prompts for the token; never ask them to paste it into the chat). `check` and `update` then work as for public images.
 - A bad update: find the previous image in `updates-log.jsonl` (`from`), pin that tag in compose.yml, `homie up <app>`.
 - A bad compose change: `git -C ~/srv/apps log -p <app>` and revert it, then `homie up <app>`.
 

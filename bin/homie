@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """homie: run a home server's compose apps, keep them updated, backed up and watched."""
+import getpass
 import json
 import os
 import re
@@ -42,6 +43,7 @@ Apps
 Updates
   check   [app]         Look for newer images (no pull) and new homie releases
   update  [app]         Pull new images (an app that is a git clone: git pull, rebuild) and recreate
+  login   <registry> <user>  docker login for private images (token from stdin or a prompt)
   auto-update           Update apps with Auto enabled in the portal (nightly)
   self-update           Upgrade homie via Homebrew and restart the portal
 
@@ -112,6 +114,14 @@ def update(name):
     log(name, "update", "ok" if good else "failed", **{"from": before, "to": after}, output="" if good else output)
     if not good:
         notify(f"Update of {name} failed", output.strip().splitlines()[-1] if output.strip() else "see /admin", push=True)
+    return good
+
+
+def login(registry, user):
+    """Store registry credentials in Docker, so pull and check work for private images too."""
+    token = sys.stdin.read().strip() if not sys.stdin.isatty() else getpass.getpass(f"Token for {user} on {registry}: ")
+    good = subprocess.run(["docker", "login", registry, "-u", user, "--password-stdin"], input=token, text=True).returncode == 0
+    log(registry, "login", "ok" if good else "failed")
     return good
 
 
@@ -491,6 +501,11 @@ def main(argv):
             require_app(arg)
         wait_docker()
         return 0 if all([update(app) for app in ([arg] if arg else apps())]) else 1
+    elif cmd == "login":
+        if len(argv) < 3:
+            sys.exit(USAGE)
+        wait_docker()
+        return 0 if login(argv[1], argv[2]) else 1
     elif cmd == "auto-update":
         wait_docker(); auto_update()
     elif cmd == "self-update":
