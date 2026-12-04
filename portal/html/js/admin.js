@@ -5,7 +5,7 @@
  */
 import { fetchConfigText, saveConfig } from "./config.js";
 import { pickIcon } from "./iconpicker.js";
-import { installIconFallback, serviceIconHtml } from "./icons.js";
+import { installIconFallback, lucideGlyph, serviceIconHtml } from "./icons.js";
 import { installUpdates, renderDetail, setServices } from "./updates.js";
 import { editService } from "./serviceform.js";
 import { $, escapeHtml } from "./util.js";
@@ -32,7 +32,11 @@ async function loadConfig() {
     const text = await fetchConfigText();
     if (text === lastConfigText) return;
     lastConfigText = text;
-    setServices(JSON.parse(text).services || []);
+    const config = JSON.parse(text);
+    setServices(config.services || []);
+    // Same logo and title as the dashboard's header
+    $("#brand-title").textContent = config.title || "homie";
+    if (config.titleImage) $("#brand-image").innerHTML = serviceIconHtml({ icon: config.titleImage, name: config.title || "" });
   } catch (error) {
     console.warn("Could not load config.json:", error);
   }
@@ -138,10 +142,11 @@ document.addEventListener("click", async ({ target }) => {
   const app = add?.dataset.addService;
   const saved = edit
     ? await editService(config, Number(edit.dataset.editService))
-    : await editService(config, null, { name: app, app });
+    : await editService(config, null, { name: app, app, ...(add.dataset.port && { port: Number(add.dataset.port) }) });
   if (saved) await loadConfig();
 });
 
+$("#edit-dashboard").insertAdjacentHTML("afterbegin", lucideGlyph("pencil"));
 installIconFallback();
 window.addEventListener("hashchange", route);
 await loadConfig();

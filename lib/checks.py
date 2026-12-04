@@ -17,6 +17,7 @@ VERSION_LABEL = "org.opencontainers.image.version"
 SOURCE_LABEL = "org.opencontainers.image.source"
 RELEASES_KEPT = 10
 NOTES_KEPT = 4000  # characters of one release's notes
+RECENT_COMMITS = 15
 DAEMON = f"{AGENT_PREFIX}daemon"
 
 
@@ -55,6 +56,14 @@ def primary_service(app_services):
     """The service people use: the first one publishing a port (not the database next to it)."""
     names = list(app_services)
     return next((n for n in names if app_services[n].get("ports")), names[0] if names else None)
+
+
+def published_port(spec):
+    """First host port a service publishes (compose config: [{"published": "8001", …}]), else None."""
+    for port in spec.get("ports") or []:
+        if isinstance(port, dict) and str(port.get("published", "")).isdigit():
+            return int(port["published"])
+    return None
 
 
 def installed_version(name):
@@ -121,11 +130,12 @@ def source_commits(name, revisions, limit=50):
 
 def check_app(name):
     """Fields for updates.json: version, latest, updateAvailable, running, checkedAt, and for the detail page
-    source (repo URL), releases (GitHub release notes back to the installed one) or commits (new upstream commits)."""
+    port (published by the main service), source (repo URL), releases (GitHub release notes back to the
+    installed one) or commits (new upstream commits) and recentCommits (the installed ones)."""
     app_services = services(name)
     primary = primary_service(app_services)
     result = {"version": None, "latest": None, "updateAvailable": False, "checkedAt": int(time.time()),
-              "source": None, "releases": [], "commits": []}
+              "port": published_port(app_services.get(primary, {})), "source": None, "releases": [], "commits": []}
     for service, spec in app_services.items():
         image = spec.get("image")
         if not image or spec.get("build"):  # built here, nothing to compare against
@@ -143,7 +153,7 @@ def check_app(name):
         behind = source_git(name, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
         remote = source_git(name, "remote", "get-url", "origin").stdout.strip()
         result.update(version=commit, source=f"https://github.com/{github_repo(remote)}" if github_repo(remote) else remote or None,
-                      commits=source_commits(name, "HEAD..@{u}"), installedCommit=(source_commits(name, "HEAD", 1) or [None])[0])
+                      commits=source_commits(name, "HEAD..@{u}"), recentCommits=source_commits(name, "HEAD", RECENT_COMMITS))
         if behind not in ("", "0"):
             result.update(latest=source_commit(name, "@{u}"), updateAvailable=True)
     states = [c.get("State") for c in containers(name)]

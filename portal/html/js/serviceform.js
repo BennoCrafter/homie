@@ -82,7 +82,7 @@ export function editService(config, index, defaults = {}) {
   form.elements.newTab.checked = !!service.newTab;
   form.elements.hidden.checked = !!service.hidden;
   setMode(service.url ? "url" : "port");
-  $("h2", dialog).textContent = index === null ? "Add service" : `Edit ${service.name}`;
+  $("h2", dialog).textContent = index !== null ? `Edit ${service.name}` : service.app ? `Add ${service.name} to the dashboard` : "Add service";
   $("[data-delete]", dialog).hidden = index === null;
   $(".message", dialog).hidden = true;
   $("#group-names").innerHTML = [...new Set(config.services.map((s) => s.group).filter(Boolean))]

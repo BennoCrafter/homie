@@ -235,7 +235,7 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       <div class="card">
         <h2>Version</h2>
         <dl class="facts">
-          <dt>Installed</dt><dd class="mono">${escapeHtml(app.version || "unknown")}${app.installedCommit ? ` <span class="muted">${escapeHtml(app.installedCommit.subject)}</span>` : ""}</dd>
+          <dt>Installed</dt><dd class="mono">${escapeHtml(app.version || "unknown")}${app.recentCommits?.[0] ? ` <span class="muted">${escapeHtml(app.recentCommits[0].subject)}</span>` : ""}</dd>
           <dt>Latest</dt><dd class="mono">${app.updateAvailable ? escapeHtml(app.latest || "newer image") : "same"}</dd>
           <dt>Checked</dt><dd>${app.checkedAt ? timeAgo(app.checkedAt) : "never"}</dd>
           <dt>Last update</dt><dd>${app.at ? `${app.state === "failed" ? "failed" : "done"} ${timeAgo(app.at)}` : "—"}</dd>
@@ -255,13 +255,13 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
             </li>`,
               )
               .join("")}</ul>`
-          : `<p class="muted">Not on the dashboard yet.</p>`}
-        <button type="button" class="small add-service" data-add-service="${escapeHtml(name)}">+ Add to dashboard</button>
+          : `<p class="muted">Not on the dashboard yet.</p>
+             <button type="button" class="small" data-add-service="${escapeHtml(name)}" data-port="${app.port || ""}">+ Add to dashboard…</button>`}
       </div>
     </div>
 
     <div class="card">
-      <h2>${app.updateAvailable ? "What's new" : "Release notes"}</h2>
+      <h2>${app.updateAvailable ? "What's new" : app.recentCommits?.length ? "Recent commits" : "Release notes"}</h2>
       ${changesHtml(app)}
     </div>
 
@@ -282,10 +282,16 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
 }
 
 function changesHtml(app) {
-  if (app.commits?.length) {
+  // An app built from its own clone: the new upstream commits, else the ones it runs
+  const commits = app.commits?.length ? app.commits : app.recentCommits;
+  if (commits?.length) {
     const base = app.source?.startsWith("https://github.com/") ? `${app.source}/commit/` : "";
-    return `<ul class="commits">${app.commits
-      .map((commit) => `<li><span class="mono">${base ? `<a href="${escapeHtml(base + commit.sha)}" target="_blank" rel="noopener">${escapeHtml(commit.sha)}</a>` : escapeHtml(commit.sha)}</span> ${escapeHtml(commit.subject)} <span class="muted">${timeAgo(commit.at)}</span></li>`)
+    return `<ul class="commits">${commits
+      .map((commit) => {
+        const sha = base ? `<a href="${escapeHtml(base + commit.sha)}" target="_blank" rel="noopener">${escapeHtml(commit.sha)}</a>` : escapeHtml(commit.sha);
+        const installed = commit.sha === app.version ? ` <span class="pill tone-ok">installed</span>` : "";
+        return `<li><span class="mono">${sha}</span> ${escapeHtml(commit.subject)}${installed} <span class="muted">${timeAgo(commit.at)}</span></li>`;
+      })
       .join("")}</ul>`;
   }
   if (app.releases?.length) {
@@ -305,8 +311,7 @@ function changesHtml(app) {
       })
       .join("");
   }
-  if (app.installedCommit) return `<p class="muted">Up to date with its git upstream.</p>`;
-  return `<p class="muted">No release notes found${app.source ? "" : ": the image doesn't name its source repository"}. Run <em>Check</em> to look again.</p>`;
+  return `<p class="muted">No release notes found${app.source ? "" : ": the image doesn't name its source repository"}. Run <em>Check for updates</em> to look again.</p>`;
 }
 
 /** Keep logs coming while the detail page is open, the tab visible and Live ticked. */

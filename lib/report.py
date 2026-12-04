@@ -2,7 +2,7 @@
 
 The portal (no Docker access) shows these files on /admin:
   updates.json        per app: state, at, version, latest, updateAvailable, running, checkedAt,
-                      source, releases (GitHub release notes), commits + installedCommit (apps built from a clone)
+                      source, releases (GitHub release notes), port, commits + recentCommits (apps built from a clone)
   updates-log.jsonl   history, one JSON object per line: app, action, state, at, source, from, to, output
   health.json         checks from `homie watch`
   logs/<app>.log      first line: unix time taken, then `docker compose logs`

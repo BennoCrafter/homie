@@ -80,7 +80,7 @@ class HistoryTest(unittest.TestCase):
 
 class VersionTest(unittest.TestCase):
     def test_update_available_when_registry_digest_differs(self):
-        services = {"db": {"image": "postgres:18"}, "web": {"image": "app:latest", "ports": ["80:80"]}}
+        services = {"db": {"image": "postgres:18"}, "web": {"image": "app:latest", "ports": [{"target": 80, "published": "8080"}]}}
         local = {"postgres:18": ("18.1", ["sha256:a"]), "app:latest": ("1.0", ["sha256:b"])}
         remote = {"postgres:18": ("18.1", "sha256:a", None), "app:latest": ("1.1", "sha256:c", "https://example.com/app")}
         with mock.patch.object(checks, "services", return_value=services), \
@@ -90,6 +90,7 @@ class VersionTest(unittest.TestCase):
             result = checks.check_app("x")
         self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, True))
         self.assertEqual((result["source"], result["releases"]), ("https://example.com/app", []))  # not GitHub: no notes
+        self.assertEqual(result["port"], 8080)
 
     def test_github_repo(self):
         self.assertEqual(checks.github_repo("https://github.com/paperless-ngx/paperless-ngx"), "paperless-ngx/paperless-ngx")
@@ -118,6 +119,7 @@ class VersionTest(unittest.TestCase):
             result = checks.check_app("web")
             self.assertTrue(result["updateAvailable"])
             self.assertEqual([c["subject"] for c in result["commits"]], ["two"])
+            self.assertEqual([c["subject"] for c in result["recentCommits"]], ["one"])
             self.assertNotEqual(result["version"], result["latest"])
             self.assertEqual(checks.pull_source("web")[0], True)
             self.assertEqual(checks.installed_version("web"), result["latest"])
