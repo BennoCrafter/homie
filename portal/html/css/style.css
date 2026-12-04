@@ -433,6 +433,20 @@ button.danger {
   color: var(--down);
 }
 
+button.danger-solid {
+  background: var(--down);
+  border-color: var(--down);
+  color: #fff;
+}
+
+dialog.confirm-dialog {
+  width: min(400px, calc(100vw - 32px));
+}
+
+.confirm-dialog p {
+  margin: 0 0 16px;
+}
+
 button:disabled {
   cursor: progress;
   opacity: 0.6;

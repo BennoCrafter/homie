@@ -3,6 +3,7 @@
  * another group moves the service there), click a tile to edit it, "+ Add service" for a new one.
  * Every change is saved to config.json right away.
  */
+import { ask } from "./confirm.js";
 import { saveConfig } from "./config.js";
 import { groupServices } from "./portal.js";
 import { editService } from "./serviceform.js";
@@ -29,7 +30,7 @@ export function installEditMode(state, reload) {
     try {
       await saveConfig(state.config);
     } catch (error) {
-      alert(`Could not save: ${error.message}`);
+      await ask({ title: "Could not save", message: error.message });
     }
     reload(true);
   };

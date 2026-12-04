@@ -3,6 +3,7 @@
  * actions, live logs, history), health and history, all from /api/updates. The server only records
  * requests; homie on the host does the work and writes the results back, which we poll for.
  */
+import { ask } from "./confirm.js";
 import { lucideGlyph, serviceIconHtml } from "./icons.js";
 import { serviceUrl } from "./portal.js";
 import { $, escapeHtml } from "./util.js";
@@ -16,6 +17,13 @@ const LOG_FOLLOW_MS = 5000;
 const ACTION_GLYPHS = {
   check: "refresh-cw", update: "download", restart: "rotate-ccw", stop: "square", start: "play",
   watch: "refresh-cw", "self-update": "download",
+};
+
+// Actions that ask first
+const CONFIRMS = {
+  stop: (name) => ({ title: `Stop ${name}?`, message: "It stays offline until you start it again.", confirm: "Stop", danger: true }),
+  restart: (name) => ({ title: `Restart ${name}?`, message: "It's unavailable for a few seconds.", confirm: "Restart" }),
+  "self-update": () => ({ title: "Install the newest homie release?", message: "The portal restarts and is gone for a moment.", confirm: "Install" }),
 };
 
 let state = { status: {}, auto: [], log: [], health: null };
@@ -37,8 +45,8 @@ export function installUpdates() {
     const button = target.closest("[data-action]");
     if (!button) return;
     const { action, app } = button.dataset;
-    if (action === "stop" && !confirm(`Stop ${app}?`)) return;
-    if (action === "self-update" && !confirm("Install the newest homie release? The portal restarts.")) return;
+    const question = CONFIRMS[action]?.(serviceOf(app)?.name || app);
+    if (question && !(await ask(question))) return;
     await request(action, app);
   });
   document.addEventListener("change", async ({ target }) => {
@@ -79,7 +87,7 @@ async function refresh() {
 async function request(action, app) {
   const result = await post(`api/${action}/${encodeURIComponent(app)}`);
   if (result) pending.set(`${action}@${app}`, result.at);
-  else alert(`Could not request ${action} for ${app}.`);
+  else ask({ title: `Could not request ${action} for ${app}.`, message: "Is the portal still running?" });
   refresh();
 }
 

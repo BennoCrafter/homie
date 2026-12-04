@@ -3,6 +3,7 @@
  * edit mode and an app's page in /admin. editService() resolves with true once config.json was saved.
  */
 import { saveConfig } from "./config.js";
+import { ask } from "./confirm.js";
 import { pickIcon } from "./iconpicker.js";
 import { serviceIconHtml } from "./icons.js";
 import { groupServices, serviceUrl } from "./portal.js";
@@ -180,7 +181,8 @@ dialog.addEventListener("click", async ({ target }) => {
   }
   if (target.closest("[data-delete]")) {
     const { config, index } = current;
-    if (!confirm(`Delete "${config.services[index].name}"?`)) return;
+    const name = config.services[index].name;
+    if (!(await ask({ title: `Delete ${name}?`, message: "It's removed from the dashboard. The app itself keeps running.", confirm: "Delete", danger: true }))) return;
     store(config.services.filter((_, i) => i !== index));
   }
 });
