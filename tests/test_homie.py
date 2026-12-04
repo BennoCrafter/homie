@@ -82,13 +82,27 @@ class VersionTest(unittest.TestCase):
     def test_update_available_when_registry_digest_differs(self):
         services = {"db": {"image": "postgres:18"}, "web": {"image": "app:latest", "ports": ["80:80"]}}
         local = {"postgres:18": ("18.1", ["sha256:a"]), "app:latest": ("1.0", ["sha256:b"])}
-        remote = {"postgres:18": ("18.1", "sha256:a"), "app:latest": ("1.1", "sha256:c")}
+        remote = {"postgres:18": ("18.1", "sha256:a", None), "app:latest": ("1.1", "sha256:c", "https://example.com/app")}
         with mock.patch.object(checks, "services", return_value=services), \
              mock.patch.object(checks, "local_image", side_effect=local.get), \
              mock.patch.object(checks, "remote_image", side_effect=remote.get), \
              mock.patch.object(checks, "containers", return_value=[{"State": "running"}]):
             result = checks.check_app("x")
         self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, True))
+        self.assertEqual((result["source"], result["releases"]), ("https://example.com/app", []))  # not GitHub: no notes
+
+    def test_github_repo(self):
+        self.assertEqual(checks.github_repo("https://github.com/paperless-ngx/paperless-ngx"), "paperless-ngx/paperless-ngx")
+        self.assertEqual(checks.github_repo("git@github.com:BennoCrafter/stash.git"), "BennoCrafter/stash")
+        self.assertIsNone(checks.github_repo("https://gitlab.com/a/b"))
+
+    def test_releases_back_to_installed(self):
+        releases = [{"tag_name": t, "body": "n"} for t in ("v1.3", "v1.2", "v1.1", "v1.0")]
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(releases).encode()
+        with mock.patch.object(checks.urllib.request, "urlopen", return_value=response):
+            self.assertEqual([r["tag"] for r in checks.github_releases("a/b", "1.2")], ["v1.3", "v1.2"])
+            self.assertEqual(len(checks.github_releases("a/b", "latest")), 4)
 
     def test_app_built_from_its_own_clone(self):
         apps_dir = Path(tempfile.mkdtemp())
@@ -103,6 +117,7 @@ class VersionTest(unittest.TestCase):
              mock.patch.object(checks, "containers", return_value=[{"State": "running"}]):
             result = checks.check_app("web")
             self.assertTrue(result["updateAvailable"])
+            self.assertEqual([c["subject"] for c in result["commits"]], ["two"])
             self.assertNotEqual(result["version"], result["latest"])
             self.assertEqual(checks.pull_source("web")[0], True)
             self.assertEqual(checks.installed_version("web"), result["latest"])

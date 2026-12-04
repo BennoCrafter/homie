@@ -34,7 +34,7 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
    - secrets go in `apps/<app>/.env` (commit a `.env.example` without values instead).
 3. If the app has a database, add `backup.sh` that dumps it into `$BACKUP` (see existing apps for examples).
 4. `homie up <app>`, then check `homie status` and the app's URL.
-5. Adjust the portal entry (name, description, icon, group) on `http://<server>/admin` or in `data/portal/config.json`.
+5. Adjust the portal entry (name, description, icon, group) on `http://<server>/?edit` or in `data/portal/config.json`.
 
 ## Update, restart, roll back
 

@@ -42,11 +42,12 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 `/status` shows whether each service answers, `/api/status` returns the same as JSON (`checkedAt`, `summary` with `total`/`up`/`down`, and per service `name`, `group`, `url`, `status` `"up"`/`"down"`, `httpStatus`, `latencyMs`, `error`); `/api/status?i=<n>` returns only the n-th visible service, which `/status` uses to fill in each row as soon as it answers. The server makes the checks itself; any HTTP response counts as up. Port-based services are checked on `STATUS_HOST` (set to the Docker host by `homie portal install`), otherwise on the host the portal was opened with.
 
 ### Admin
-`/admin` edits the portal and shows what runs on the host:
-- **Services**: add, edit, delete and drag to reorder (dropping onto another group moves the service there); title, subtitle and logo under *Page settings*. Every change is saved to `config.json` right away (`POST /api/config`, previous version kept as `config.json.bak`).
-- **Updates**: per app the installed and latest version, Update / Restart / Stop / Logs buttons, the nightly Auto toggle and *Check now*.
+`/admin` has a sidebar with one section at a time (the URL hash picks it, so links and Back work):
+- **Apps**: a card per app with its version and whether an update waits. A card opens the app's page (`#app/<name>`): installed and latest version, what's new (GitHub release notes back to the installed version, found via the image's `org.opencontainers.image.source` label, or the new commits for an app built from its own git clone), Update / Restart / Stop / Check, the nightly Auto toggle, live logs, the dashboard services linked to it and its history.
 - **Health**: what `homie watch` last reported (every 5 min); *Check again* runs it right away.
 - **History**: updates and actions, newest first, with where they came from (`portal`, `schedule`, or `cli` for a terminal, SSH or an agent).
+- **Settings**: title, subtitle, logo and status dots of the dashboard.
+- **Edit dashboard** opens `/?edit` to add, edit and reorder services.
 
 The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
 
@@ -75,8 +76,8 @@ html/
     editmode.js      /?edit: drag to reorder, click to edit, add
     serviceform.js   service editor dialog
     portal.js        renders the service list + online check
-    admin.js         /admin entry point + service editor
-    updates.js       /admin updates, health and history from /api/updates
+    admin.js         /admin entry point: sections by URL hash, dashboard settings
+    updates.js       /admin apps, app page (release notes, live logs), health and history from /api/updates
     status.js        renders /status from /api/status
     icons.js         icon resolution (dashboard-icons, Lucide, emoji, URLs, favicon) + fallbacks
     iconpicker.js    searchable icon grid + upload

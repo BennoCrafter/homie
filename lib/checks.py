@@ -1,6 +1,7 @@
 """Version checks (installed vs registry, without pulling) and the health checks behind doctor/watch."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -13,6 +14,9 @@ from report import STATE_DIR, read_json
 
 RELEASES_URL = "https://api.github.com/repos/BennoCrafter/homie/releases/latest"
 VERSION_LABEL = "org.opencontainers.image.version"
+SOURCE_LABEL = "org.opencontainers.image.source"
+RELEASES_KEPT = 10
+NOTES_KEPT = 4000  # characters of one release's notes
 DAEMON = f"{AGENT_PREFIX}daemon"
 
 
@@ -35,16 +39,16 @@ def local_image(image):
 
 
 def remote_image(image):
-    """(version, digest) the registry serves for this tag right now; (None, None) if unknown."""
+    """(version, digest, source repo URL) the registry serves for this tag right now; Nones if unknown."""
     info = docker_json("buildx", "imagetools", "inspect", image, "--format", "{{json .}}")
     if not info:
-        return None, None
+        return None, None, None
     digest = (info.get("manifest") or info.get("Manifest") or {}).get("digest")
     config = info.get("image") or info.get("Image") or {}
     if "config" not in config:  # multi-platform: one config per platform, labels are the same
         config = next(iter(config.values()), {}) if config else {}
     labels = (config.get("config") or {}).get("Labels") or {}
-    return labels.get(VERSION_LABEL), digest
+    return labels.get(VERSION_LABEL), digest, labels.get(SOURCE_LABEL)
 
 
 def primary_service(app_services):
@@ -80,26 +84,66 @@ def pull_source(name):
     return result.returncode == 0, result.stdout + result.stderr
 
 
+def github_repo(url):
+    """"owner/repo" of a GitHub URL (https or git@), else None."""
+    match = re.match(r"^(?:https?://|git@)github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url or "")
+    return match[1] if match else None
+
+
+def github_releases(repo, installed):
+    """Releases from the newest back to the installed one (included), for the portal's release notes."""
+    try:
+        request = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=30", headers={"User-Agent": "homie"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            releases = json.load(response)
+    except Exception:
+        return []
+    kept = []
+    for release in releases:
+        if release.get("draft"):
+            continue
+        tag = release.get("tag_name") or ""
+        kept.append({
+            "tag": tag, "name": release.get("name") or tag, "url": release.get("html_url"),
+            "at": release.get("published_at"), "notes": (release.get("body") or "")[:NOTES_KEPT],
+        })
+        if installed and tag.lstrip("v") == installed.lstrip("v"):
+            return kept
+    return kept[:5]  # installed version not among them (e.g. a "latest" tag): just the newest few
+
+
+def source_commits(name, revisions, limit=50):
+    """[{sha, at, subject}] of `git log revisions` in an app's own clone."""
+    out = source_git(name, "log", "-n", str(limit), "--format=%h%x1f%ct%x1f%s", revisions).stdout
+    rows = [line.split("\x1f") for line in out.splitlines() if line.count("\x1f") == 2]
+    return [{"sha": sha, "at": int(at), "subject": subject} for sha, at, subject in rows]
+
+
 def check_app(name):
-    """Fields for updates.json: version, latest, updateAvailable, running, checkedAt."""
+    """Fields for updates.json: version, latest, updateAvailable, running, checkedAt, and for the detail page
+    source (repo URL), releases (GitHub release notes back to the installed one) or commits (new upstream commits)."""
     app_services = services(name)
     primary = primary_service(app_services)
-    result = {"version": None, "latest": None, "updateAvailable": False, "checkedAt": int(time.time())}
+    result = {"version": None, "latest": None, "updateAvailable": False, "checkedAt": int(time.time()),
+              "source": None, "releases": [], "commits": []}
     for service, spec in app_services.items():
         image = spec.get("image")
         if not image or spec.get("build"):  # built here, nothing to compare against
             continue
         version, local_digests = local_image(image)
-        latest, remote_digest = remote_image(image)
+        latest, remote_digest, source = remote_image(image)
         newer = bool(remote_digest and local_digests and remote_digest not in local_digests)
         result["updateAvailable"] |= newer
         if service == primary:
-            result["version"] = version
-            result["latest"] = latest if newer else None
+            result.update(version=version, latest=latest if newer else None, source=source)
+            if repo := github_repo(source):
+                result["releases"] = github_releases(repo, version)
     if commit := source_commit(name):  # built from its clone: newer when its upstream has commits it lacks
         source_git(name, "fetch", "-q")
         behind = source_git(name, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
-        result["version"] = commit
+        remote = source_git(name, "remote", "get-url", "origin").stdout.strip()
+        result.update(version=commit, source=f"https://github.com/{github_repo(remote)}" if github_repo(remote) else remote or None,
+                      commits=source_commits(name, "HEAD..@{u}"), installedCommit=(source_commits(name, "HEAD", 1) or [None])[0])
         if behind not in ("", "0"):
             result.update(latest=source_commit(name, "@{u}"), updateAvailable=True)
     states = [c.get("State") for c in containers(name)]
