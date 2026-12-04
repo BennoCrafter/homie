@@ -62,7 +62,7 @@ export function groupServices(services) {
 function groupHtml({ name, items }, dots) {
   const heading = name ? `<h2 class="group-title">${escapeHtml(name)}</h2>` : "";
   return `
-    <section class="group">
+    <section class="group" data-group="${escapeHtml(name)}">
       ${heading}
       <div class="service-list">${items.map((service) => serviceHtml(service, dots)).join("")}</div>
     </section>`;

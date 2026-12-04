@@ -1392,13 +1392,18 @@ dialog.icon-picker {
 }
 
 .editing .service.dragging {
-  opacity: 0.35;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 2px dashed var(--accent);
 }
 
-.editing .service.drop-before { box-shadow: 0 -3px 0 var(--accent); }
-.editing .service.drop-after  { box-shadow: 0 3px 0 var(--accent); }
-body[data-view="grid"].editing .service.drop-before { box-shadow: -3px 0 0 var(--accent); }
-body[data-view="grid"].editing .service.drop-after  { box-shadow: 3px 0 0 var(--accent); }
+.editing .service.dragging > * {
+  visibility: hidden;
+}
+
+/* An empty group still takes a drop */
+.editing .service-list {
+  min-height: 3rem;
+}
 
 .add-tile {
   width: 100%;
