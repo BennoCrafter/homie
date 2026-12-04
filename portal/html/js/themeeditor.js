@@ -1,7 +1,7 @@
 /**
  * Theme controls, used by Admin › Appearance and the Theme panel of the dashboard's edit mode.
  * `get()` returns { theme, customThemes } from the config; `set()` gets them back after every change
- * (the caller applies and saves). Overrides equal to the preset's value are left out of the theme.
+ * (the caller applies and saves; `{ now: true }` asks to save without waiting for more changes). Overrides equal to the preset's value are left out of the theme.
  *
  * Built-in presets stay as they are: the first change to one makes the user's own copy ("My Nord"),
  * named in `theme.name` and kept in customThemes; later changes update that copy.
@@ -30,7 +30,7 @@ export function installThemeEditor(container, { get, set }) {
     theme = { ...look, name, ...(mode && { mode }) };
   };
 
-  const emit = () => {
+  const emit = (options = {}) => {
     const preset = resolveTheme({ preset: theme.preset });
     for (const key of OVERRIDES) if (theme[key] === undefined || theme[key] === preset[key]) delete theme[key];
     for (const scheme of ["light", "dark"]) {
@@ -45,7 +45,7 @@ export function installThemeEditor(container, { get, set }) {
       const custom = customThemes.find((c) => c.name === name);
       if (custom) custom.theme = look;
     }
-    set({ theme: structuredClone(theme), customThemes: structuredClone(customThemes) });
+    set({ theme: structuredClone(theme), customThemes: structuredClone(customThemes) }, options);
   };
 
   const segmented = (key, values, labels = {}) => `
@@ -203,9 +203,11 @@ export function installThemeEditor(container, { get, set }) {
     target.value = "";
     if (!file) return;
     own();
+    // Replaces the CSS (also when the field has focus, which fill() would skip) and saves right away
     theme.css = await file.text();
+    $("[data-key=css]", container).value = theme.css;
     fill();
-    emit();
+    emit({ now: true });
   });
 
   fill();

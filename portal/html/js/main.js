@@ -24,6 +24,7 @@ async function reload(force = false) {
     lastConfigText = text;
     applyTheme(state.config.theme);
     renderPortal(state.config);
+    document.dispatchEvent(new Event("configchange")); // edit mode's Theme panel follows it
   } catch (error) {
     // Keep showing the last good config if a later reload fails (e.g. file mid-edit).
     if (state.config) console.warn("Config reload failed, keeping last good version:", error);

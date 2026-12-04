@@ -53,17 +53,25 @@ export function installEditMode(state, reload) {
     if (themeEditor) return themeEditor.reload();
     themeEditor = installThemeEditor($(".theme-editor", panel), {
       get: () => ({ theme: state.config.theme, customThemes: state.config.customThemes }),
-      set: ({ theme, customThemes }) => {
+      set: ({ theme, customThemes }, { now }) => {
         state.config.theme = theme;
         state.config.customThemes = customThemes;
         if (!Object.keys(theme).length) delete state.config.theme;
         if (!customThemes.length) delete state.config.customThemes;
         applyTheme(theme);
         clearTimeout(themeTimer);
-        themeTimer = setTimeout(save, SAVE_DELAY_MS);
+        themeTimer = setTimeout(async () => {
+          await save();
+          themeTimer = null;
+        }, now ? 0 : SAVE_DELAY_MS);
       },
     });
   };
+
+  // config.json changed in another tab: show its theme, unless a change made here waits to be saved
+  document.addEventListener("configchange", () => {
+    if (themeEditor && !themeTimer) themeEditor.reload();
+  });
 
   document.addEventListener("click", async ({ target }) => {
     if (target.closest("[data-theme]")) return toggleTheme();

@@ -36,6 +36,11 @@ async function loadConfig() {
     if (text === lastConfigText) return;
     lastConfigText = text;
     const config = JSON.parse(text);
+    // Changed in another tab: show that theme, unless a change made here is still waiting to be saved
+    if (themeEditor && !themeTimer) {
+      appearance = { theme: config.theme, customThemes: config.customThemes };
+      themeEditor.reload();
+    }
     setServices(config.services || []);
     applyTheme(config.theme, { full: false });
     // Same logo and title as the dashboard's header
@@ -150,13 +155,13 @@ async function showAppearance() {
   if (themeEditor) return themeEditor.reload();
   themeEditor = installThemeEditor($("#theme-editor"), {
     get: () => appearance,
-    set: (changed) => {
+    set: (changed, { now }) => {
       appearance = changed;
       applyTheme(changed.theme, { full: false });
       frame.contentWindow?.postMessage({ theme: changed.theme }, location.origin);
       clearTimeout(themeTimer);
       $("#appearance-saved").textContent = "";
-      themeTimer = setTimeout(() => saveTheme(changed), SAVE_DELAY_MS);
+      themeTimer = setTimeout(() => saveTheme(changed), now ? 0 : SAVE_DELAY_MS);
     },
   });
 }
@@ -171,6 +176,7 @@ async function saveTheme({ theme, customThemes }) {
     if (!Object.keys(theme).length) delete config.theme;
     if (!customThemes.length) delete config.customThemes;
     await saveConfig(config);
+    themeTimer = null;
     $("#appearance-saved").textContent = "Saved";
   } catch (error) {
     $("#appearance-saved").textContent = `Could not save: ${error.message}`;
