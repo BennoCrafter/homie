@@ -8,8 +8,9 @@ import { serviceIconHtml } from "./icons.js";
 import { groupServices, serviceUrl } from "./portal.js";
 import { $, escapeHtml } from "./util.js";
 
-// Optional fields that are dropped from config.json when left empty
-const TEXT_FIELDS = ["desc", "group", "url", "icon", "app", "host", "protocol", "path"];
+// Optional fields that are dropped from config.json when left empty (host and protocol, only set by
+// hand in config.json, are kept as they are)
+const TEXT_FIELDS = ["desc", "group", "url", "icon", "app", "path"];
 
 const dialog = document.createElement("dialog");
 dialog.className = "service-dialog";
@@ -50,16 +51,9 @@ dialog.innerHTML = `
         <span class="muted">links it to its updates in Admin</span></label>
       <div class="checks-col">
         <label class="check"><input type="checkbox" name="newTab"> Open in new tab</label>
-        <label class="check"><input type="checkbox" name="hidden"> Hidden</label>
+        <label class="check"><input type="checkbox" name="hidden"> Hidden <span class="muted">· only shown while editing</span></label>
       </div>
     </div>
-    <details>
-      <summary>Advanced</summary>
-      <div class="form-grid">
-        <label>Host <input name="host" placeholder="the host the portal is opened with"></label>
-        <label>Protocol <input name="protocol" placeholder="the portal's protocol"></label>
-      </div>
-    </details>
     <p class="message error" hidden></p>
     <div class="dialog-actions">
       <button type="button" class="danger" data-delete>Delete</button>
