@@ -78,7 +78,10 @@ export function installUpdates() {
 async function refresh() {
   try {
     const response = await fetch(UPDATES_URL, { cache: "no-store" });
+    const version = state.health?.version;
     if (response.ok) state = await response.json();
+    // homie was updated: this page is the old portal's, load the new one
+    if (version && state.health?.version && state.health.version !== version) return location.reload();
   } catch (error) {
     console.warn("Could not load update status:", error);
   }
@@ -148,6 +151,8 @@ function isNewer(version, than) {
   return false;
 }
 
+let lastBanner = "";
+
 function renderBadges() {
   const updates = Object.values(state.status).filter((app) => app.updateAvailable).length;
   const failed = Object.values(state.status).filter((app) => app.state === "failed").length;
@@ -160,7 +165,15 @@ function renderBadges() {
   $("#health-badge").textContent = problems;
   const health = state.health;
   const newer = health && isNewer(health.latestVersion, health.version);
-  $("#host-version").textContent = health ? `homie ${health.version || "?"}${newer ? ` · ${health.latestVersion} available` : ""}` : "";
+  $("#host-version").textContent = health ? `homie ${health.version || "?"}` : "";
+  const updating = busy("self-update", "homie");
+  const banner = !newer && !updating ? "" : `
+    <button type="button" class="update-banner" data-action="self-update" data-app="homie" ${updating ? "disabled" : ""}>
+      ${lucideGlyph("download")}
+      <span><strong>${updating ? "Updating homie…" : `homie ${escapeHtml(health.latestVersion)} is available`}</strong>
+        <span class="muted">${updating ? "The portal restarts in a moment" : "Click to install"}</span></span>
+    </button>`;
+  if (banner !== lastBanner) $("#host-update").innerHTML = lastBanner = banner;
 }
 
 // ---- Apps ----
@@ -393,11 +406,8 @@ async function fetchLogs(app) {
 function renderHealth() {
   const health = state.health;
   if (!health) return;
-  const newer = isNewer(health.latestVersion, health.version);
   $("#health-checked").textContent = `checked ${timeAgo(health.checkedAt)}`;
-  $("#health-actions").innerHTML = `
-    ${newer ? actionButton("self-update", "homie", `Install homie ${escapeHtml(health.latestVersion)}`, "primary") : ""}
-    ${actionButton("watch", "all", busy("watch", "all") ? "Checking…" : "Check again")}`;
+  $("#health-actions").innerHTML = actionButton("watch", "all", busy("watch", "all") ? "Checking…" : "Check again");
   $("#health").innerHTML = `
     <ul class="check-grid">
       ${(health.checks || [])
