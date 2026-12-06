@@ -70,6 +70,7 @@ export function installUpdates() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
   });
+  window.addEventListener("hashchange", loadServiceStatus);
   enhanceSelect($("#history-filter"), { icon: (app) => `<span class="icon">${app ? entryIcon(app) : lucideGlyph("layers")}</span>` });
   refresh();
 }
@@ -91,6 +92,7 @@ async function refresh() {
     }
   }
   render();
+  loadServiceStatus();
   clearTimeout(pollTimer);
   // Live Time Machine progress: have homie rewrite backups.json while its page is looked at
   const backingUp = state.backups?.timeMachine.running && !document.hidden && !document.querySelector("[data-section=backups]").hidden;
@@ -409,6 +411,35 @@ function renderHealth() {
         )
         .join("")}
     </ul>`;
+}
+
+/** Under the checks: whether each dashboard service answers (checked by the portal, as on /status). */
+async function loadServiceStatus() {
+  if (document.hidden || document.querySelector("[data-section=health]").hidden) return;
+  let report;
+  try {
+    report = await (await fetch("api/status", { cache: "no-store" })).json();
+  } catch {
+    return;
+  }
+  if (!report.services?.length) return;
+  $("#health-services").innerHTML = `
+    <div class="card">
+      ${cardHead("On the dashboard", `<span class="muted">${report.summary.up} of ${report.summary.total} answer</span>`)}
+      <ul class="linked">
+        ${report.services
+          .map(
+            (service) => `
+          <li>
+            <span class="status-dot ${service.status}"></span>
+            <span class="linked-text"><a href="${escapeHtml(safeUrl(service.url))}" target="_blank" rel="noopener">${escapeHtml(service.name)}</a>
+              <span class="muted">${escapeHtml(service.url)}</span></span>
+            <span class="${service.status === "up" ? "muted" : "tag bad"}">${escapeHtml(service.status === "up" ? `HTTP ${service.httpStatus} · ${service.latencyMs} ms` : service.error || "not reachable")}</span>
+          </li>`,
+          )
+          .join("")}
+      </ul>
+    </div>`;
 }
 
 // ---- Backups ----
