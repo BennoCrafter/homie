@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "portal"))
 import checks  # noqa: E402
 import common  # noqa: E402
 import server  # noqa: E402
+import timemachine  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("homie_cli", str(ROOT / "bin" / "homie"))
 homie = importlib.util.module_from_spec(importlib.util.spec_from_loader("homie_cli", loader))
@@ -58,12 +59,12 @@ class RequestsTest(unittest.TestCase):
     def test_only_known_actions_and_apps(self):
         requests = Path(homie.REQUESTS_DIR)
         requests.mkdir(parents=True, exist_ok=True)
-        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie", "watch@all"):
+        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie", "watch@all", "timemachine@all", "offsite@all", "format@all"):
             (requests / name).touch()
         handled = []
         with mock.patch.object(homie, "apps", return_value=["web"]), mock.patch.object(homie, "handle", lambda a, t: handled.append((a, t))):
             homie.process_requests()
-        self.assertEqual(sorted(handled), [("check", "all"), ("self-update", "homie"), ("update", "web"), ("update", "web"), ("watch", "all")])
+        self.assertEqual(sorted(handled), [("check", "all"), ("offsite", "all"), ("self-update", "homie"), ("timemachine", "all"), ("update", "web"), ("update", "web"), ("watch", "all")])
         self.assertEqual(list(requests.iterdir()), [])
 
 
@@ -125,6 +126,38 @@ class VersionTest(unittest.TestCase):
             self.assertEqual(checks.installed_version("web"), result["latest"])
             self.assertFalse(checks.check_app("web")["updateAvailable"])
             self.assertEqual(checks.pull_source("other"), (True, ""))  # not a clone: nothing to pull
+
+
+class TimeMachineTest(unittest.TestCase):
+    def describe(self, prefs=None, mounted=True, status=None):
+        from datetime import datetime
+        saved = {"DestinationID": "A", "SnapshotDates": [datetime(2026, 12, 6, 14), datetime(2026, 12, 6, 20)],
+                 "LastKnownEncryptionState": "Encrypted", "BytesUsed": 90, "BytesAvailable": 10, "RESULT": 0}
+        destination = {"ID": "A", "Name": "disk", "Kind": "Local", **({"MountPoint": "/Volumes/disk"} if mounted else {})}
+        return timemachine.describe({"AutoBackup": 1, "Destinations": [saved], **(prefs or {})}, {"Destinations": [destination]}, status or {})
+
+    def test_describe(self):
+        tm = self.describe({"AutoBackupInterval": 86400}, status={"Running": True, "Progress": {"Percent": 0.42}})
+        disk = tm["destinations"][0]
+        self.assertEqual((tm["schedule"], tm["running"], tm["percent"]), ("daily", True, 42))
+        self.assertEqual(disk["lastBackup"], 1796587200)  # 2026-12-06 20:00 UTC, whatever the local timezone
+        self.assertEqual((disk["mounted"], disk["encrypted"], len(disk["backups"]), disk["lastFailed"]), (True, True, 2, False))
+        self.assertEqual(self.describe()["schedule"], "hourly")  # no interval saved: macOS default
+        self.assertEqual(self.describe({"AutoBackup": 0})["schedule"], "manual")
+        self.assertEqual(self.describe(status={"Running": False, "Percent": -1})["percent"], None)
+        self.assertEqual(timemachine.describe({}, {}, {})["destinations"], [])
+
+    def test_health_follows_the_schedule(self):
+        hour = 3600
+        last = 1796587200
+        daily, weekly, manual = (self.describe(prefs) for prefs in ({"AutoBackupInterval": 86400}, {"AutoBackupInterval": 604800}, {"AutoBackup": 0}))
+        self.assertTrue(timemachine.health(daily, 36, now=last + 30 * hour)[0])
+        self.assertEqual(timemachine.health(daily, 36, now=last + 40 * hour), (False, "last backup 40h ago on disk"))
+        self.assertTrue(timemachine.health(weekly, 36, now=last + 7 * 24 * hour)[0])
+        self.assertFalse(timemachine.health(weekly, 36, now=last + 9 * 24 * hour)[0])
+        self.assertTrue(timemachine.health(manual, 36, now=last + 900 * hour)[0])
+        self.assertEqual(timemachine.health(self.describe({"AutoBackup": 0}, mounted=False), 36), (False, "disk disk not connected"))
+        self.assertEqual(timemachine.health(timemachine.describe({}, {}, {}), 36), (False, "no backup disk set"))
 
 
 class PortalTest(unittest.TestCase):
