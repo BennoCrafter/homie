@@ -525,7 +525,8 @@ function backingUpLabel(tm) {
 
 function copiedText(tm) {
   const left = tm.secondsLeft > 0 ? ` · about ${Math.ceil(tm.secondsLeft / 60)} min left` : "";
-  return tm.bytesTotal ? `${fileSize(tm.bytesDone)} of ${fileSize(tm.bytesTotal)}${left}` : "Preparing…";
+  // No "of <total>": macOS reports the size of everything it looks at there, not of what it will copy
+  return tm.bytesDone ? `${fileSize(tm.bytesDone)} copied${left}` : "Preparing…";
 }
 
 function progressHtml(tm) {
