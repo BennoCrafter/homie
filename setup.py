@@ -19,6 +19,7 @@ from common import GRN, OFF, SETUP_DIR, die, ensure_sudo  # noqa: E402
 
 STEPS_DIR = SETUP_DIR / "steps"
 ALL = sorted(STEPS_DIR.glob("[0-9][0-9]-*.py"))
+ONLY_NAMED = ("timemachine",)  # asks questions: not part of a plain `homie setup`
 
 
 def desc(f):
@@ -40,7 +41,7 @@ def main(argv):
             print(f"  {f.stem:<16} {desc(f)}")
         return 0
 
-    selected = ALL if not argv else []
+    selected = [f for f in ALL if f.stem.split("-", 1)[1] not in ONLY_NAMED] if not argv else []
     for arg in argv:
         f = find(arg)
         if not f:
