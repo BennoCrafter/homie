@@ -714,6 +714,12 @@ a.button .glyph {
   font-size: 1.5rem;
 }
 
+/* Small text next to the heading: centred on its lowercase letters, not on the taller line box */
+.section-head > h1 + .muted {
+  position: relative;
+  top: 2px;
+}
+
 .card {
   margin-bottom: 16px;
   padding: 16px 18px;
