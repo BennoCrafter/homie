@@ -181,6 +181,8 @@ def self_update():
     good = subprocess.run(["brew", "upgrade", "homie"]).returncode == 0
     if good and "portal" in apps():
         compose("portal", "up", "-d", "--force-recreate")  # remount the new portal files
+    if good:
+        subprocess.run(["homie", "watch"])  # the new version writes health.json, so the portal stops offering the update
     version = subprocess.run(["homie", "--version"], capture_output=True, text=True).stdout.strip()
     log("homie", "self-update", "ok" if good else "failed", **{"from": VERSION, "to": version or None})
     return good
