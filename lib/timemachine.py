@@ -50,13 +50,17 @@ def describe(prefs, destinations, status):
             "lastBackup": backups[0] if backups else None,
             "lastFailed": known.get("RESULT", 0) != 0,
         })
-    percent = (status.get("Progress") or {}).get("Percent", status.get("Percent"))
+    progress = status.get("Progress") or {}
+    percent = progress.get("Percent", status.get("Percent"))
     return {
         "destinations": rows,
         "schedule": schedule_of(prefs),
         "running": bool(status.get("Running")),
         "phase": status.get("BackupPhase"),
         "percent": round(float(percent) * 100) if percent is not None and float(percent) >= 0 else None,
+        "bytesDone": progress.get("bytes"),
+        "bytesTotal": progress.get("totalBytes"),
+        "secondsLeft": progress.get("TimeRemaining"),
     }
 
 

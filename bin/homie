@@ -14,8 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import checks  # noqa: E402
 import gitops  # noqa: E402
+import timemachine  # noqa: E402
 from common import (  # noqa: E402
-    APPS_DIR, BACKUP_DIR, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
+    APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
     VERSION, ok, wait_docker as docker_up,
 )
 from compose import apps, compose, compose_file, containers  # noqa: E402
@@ -24,7 +25,6 @@ from report import (  # noqa: E402
     locked, log, notify, read_json, set_status, write_json,
 )
 
-BACKUP_KEEP_DAYS = 14
 PORTAL_DIR = STABLE_DIR / "portal"
 SKILL_DIR = Path.home() / ".claude/skills/homie"
 os.environ["TZ"] = TZ
@@ -223,7 +223,11 @@ def handle(action, app):
             result = subprocess.run(["tmutil", "startbackup"], capture_output=True, text=True)
             good = result.returncode == 0
             log("all", "timemachine", "ok" if good else "failed", output="" if good else result.stdout + result.stderr)
-            time.sleep(2)  # so the report below already shows it running
+            # backupd takes a few seconds to start: wait, so the report below already shows it running
+            for _ in range(20):
+                if not good or timemachine.info()["running"]:
+                    break
+                time.sleep(1)
         write_json(BACKUPS_PATH, checks.backups_report())
     elif action == "logs":
         LOGS_DIR.mkdir(parents=True, exist_ok=True)

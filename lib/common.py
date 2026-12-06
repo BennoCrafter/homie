@@ -43,6 +43,7 @@ BREW_FORMULAS = CONFIG["formulas"]
 APPS_DIR = SRV_ROOT / "apps"
 DATA_DIR = SRV_ROOT / "data"
 BACKUP_DIR = SRV_ROOT / "backups"
+BACKUP_KEEP_DAYS = 14
 # Installed by Homebrew: this path stays the same across upgrades, so LaunchAgents point here
 HOMIE_BIN = Path(shutil.which("homie") or "/opt/homebrew/bin/homie")
 
