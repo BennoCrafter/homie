@@ -449,10 +449,22 @@ let backupsKey = "";
 function renderBackups() {
   const backups = state.backups;
   if (!backups) return;
-  const key = JSON.stringify([backups, state.timeMachineRegistered, [...pending.keys()], services.map((s) => s.name)]);
-  if (key === backupsKey) return; // a poll with nothing new doesn't close an open "From the terminal"
-  backupsKey = key;
+  const tm = backups.timeMachine;
   $("#backups-checked").textContent = `checked ${new Date(backups.checkedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  // Everything but the progress of a running backup: that is patched in place, because rebuilding the
+  // cards restarts their animations and closes an open "From the terminal"
+  const steady = { ...backups, checkedAt: 0, timeMachine: { ...tm, percent: 0, bytesDone: 0, bytesTotal: 0, secondsLeft: 0, phase: "" } };
+  const key = JSON.stringify([steady, state.timeMachineRegistered, [...pending.keys()], services.map((s) => s.name)]);
+  if (key === backupsKey) {
+    const bar = $("#backups progress");
+    if (!bar) return;
+    if (tm.percent != null) bar.value = tm.percent;
+    else bar.removeAttribute("value");
+    $("#tm-copied").textContent = copiedText(tm);
+    $("#tm-pill").textContent = backingUpLabel(tm);
+    return;
+  }
+  backupsKey = key;
   $("#backups").innerHTML = timeMachineHtml(backups.timeMachine) + appBackupsHtml(backups) + offsiteHtml(backups);
 }
 
@@ -492,11 +504,11 @@ function timeMachineHtml(tm) {
   const last = Math.max(0, ...tm.destinations.map((disk) => disk.lastBackup || 0));
   const away = tm.destinations.some((disk) => disk.kind === "Local" && !disk.mounted);
   const [label, tone] = tm.running
-    ? [`Backing up…${tm.percent != null ? ` ${tm.percent}%` : ""}`, "busy"]
+    ? [backingUpLabel(tm), "busy"]
     : away
       ? ["Disk not connected", "bad"]
       : [last ? `Last backup ${timeAgo(last)}` : "No backup yet", last ? "ok" : "bad"];
-  const buttons = `<span class="pill tone-${tone}">${escapeHtml(label)}</span>
+  const buttons = `<span class="pill tone-${tone}" id="tm-pill">${escapeHtml(label)}</span>
     ${runButton("timemachine", "Back up now", tm.running)}
     <button type="button" class="small" data-tm-register="false">Unregister</button>`;
   return `<div class="card backups-card">
@@ -507,10 +519,17 @@ function timeMachineHtml(tm) {
   </div>`;
 }
 
-function progressHtml(tm) {
+function backingUpLabel(tm) {
+  return `Backing up…${tm.percent != null ? ` ${tm.percent}%` : ""}`;
+}
+
+function copiedText(tm) {
   const left = tm.secondsLeft > 0 ? ` · about ${Math.ceil(tm.secondsLeft / 60)} min left` : "";
-  const copied = tm.bytesTotal ? `${fileSize(tm.bytesDone)} of ${fileSize(tm.bytesTotal)}${left}` : "Preparing…";
-  return `<progress max="100" ${tm.percent != null ? `value="${tm.percent}"` : ""}></progress><p class="muted">${escapeHtml(copied)}</p>`;
+  return tm.bytesTotal ? `${fileSize(tm.bytesDone)} of ${fileSize(tm.bytesTotal)}${left}` : "Preparing…";
+}
+
+function progressHtml(tm) {
+  return `<progress max="100" ${tm.percent != null ? `value="${tm.percent}"` : ""}></progress><p class="muted" id="tm-copied">${escapeHtml(copiedText(tm))}</p>`;
 }
 
 function diskHtml(disk, tm) {
