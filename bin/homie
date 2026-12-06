@@ -20,7 +20,7 @@ from common import (  # noqa: E402
 )
 from compose import apps, compose, compose_file, containers  # noqa: E402
 from report import (  # noqa: E402
-    AUTO_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
+    AUTO_PATH, BACKUPS_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
     locked, log, notify, read_json, set_status, write_json,
 )
 
@@ -59,6 +59,7 @@ Safety
 Setup
   init                  Create {CONFIG_PATH}, folders and the apps git repo
   setup   [step..]      Run setup steps (`homie setup --list`)
+  setup timemachine     Choose a Time Machine disk and schedule (only runs when named)
   portal install [--force]   Write apps/portal/compose.yml serving the bundled portal
   skill install         Install the agent skill into {SKILL_DIR}
   process-requests      Handle buttons pressed in the portal (run by a LaunchAgent)
@@ -71,7 +72,9 @@ def wait_docker():
 
 
 CHECK_WORKERS = 4
-REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch")
+# Backups page: run one kind now, or just rewrite backups.json (live Time Machine progress)
+BACKUP_ACTIONS = ("backup", "offsite", "timemachine", "backup-status")
+REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", *BACKUP_ACTIONS)
 
 
 def for_each(target, action, *args):
@@ -195,7 +198,7 @@ def process_requests():
             # Request files come from the LAN-facing portal: only known actions and app names are used
             action, _, target = file.name.rpartition("@")
             action = action or "update"  # bare app name: request from an older portal
-            allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"), ("watch", "all"))
+            allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"), ("watch", "all"), *((a, "all") for a in BACKUP_ACTIONS))
             if action not in REQUEST_ACTIONS or not allowed:
                 print(f"!! ignoring request {file.name!r}", file=sys.stderr)
                 continue
@@ -211,6 +214,17 @@ def handle(action, app):
         self_update()
     elif action == "watch":
         watch()
+    elif action in BACKUP_ACTIONS:
+        if action == "backup":
+            backup_all("" if app == "all" else app)
+        elif action == "offsite":
+            offsite()
+        elif action == "timemachine":
+            result = subprocess.run(["tmutil", "startbackup"], capture_output=True, text=True)
+            good = result.returncode == 0
+            log("all", "timemachine", "ok" if good else "failed", output="" if good else result.stdout + result.stderr)
+            time.sleep(2)  # so the report below already shows it running
+        write_json(BACKUPS_PATH, checks.backups_report())
     elif action == "logs":
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         started = int(time.time())
@@ -253,6 +267,13 @@ def backup(name):
     return True
 
 
+def backup_all(target=""):
+    failed = [app for app in ([target] if target else apps()) if not backup(app)]
+    if failed:
+        notify("Backup failed", ", ".join(failed), push=True)
+    return not failed
+
+
 def offsite():
     remote = CONFIG["offsite"]["remote"].rstrip("/")
     if not remote:
@@ -260,6 +281,7 @@ def offsite():
         return True
     if not shutil.which("rclone"):
         notify("Offsite backup failed", "rclone is not installed: brew install rclone", push=True)
+        log("all", "offsite", "failed", output="rclone is not installed")
         return False
     jobs = [
         ["sync", str(BACKUP_DIR), f"{remote}/backups"],
@@ -269,8 +291,10 @@ def offsite():
     failed = [job[2] for job in jobs if subprocess.run(["rclone", *job, "--fast-list"]).returncode != 0]
     if failed:
         notify("Offsite backup failed", ", ".join(failed), push=True)
+        log("all", "offsite", "failed", output="failed: " + ", ".join(failed))
         return False
     write_json(STATE_DIR / "offsite.json", {"at": int(time.time()), "remote": remote})
+    log("all", "offsite", "ok")
     return True
 
 
@@ -281,6 +305,7 @@ def watch():
     """Write health.json, alert on problems seen twice in a row (so blips don't page you) and on recovery."""
     report = checks.health_report()
     write_json(HEALTH_PATH, report)
+    write_json(BACKUPS_PATH, checks.backups_report())
     state = read_json(STATE_DIR / "watch.json", {})
     for item in report["checks"]:
         seen = state.get(item["name"], {"fails": 0, "alerted": False})
@@ -526,10 +551,7 @@ def main(argv):
         return 0 if self_update() else 1
     elif cmd == "backup":
         wait_docker()
-        failed = [app for app in ([arg] if arg else apps()) if not backup(app)]
-        if failed:
-            notify("Backup failed", ", ".join(failed), push=True)
-        return 1 if failed else 0
+        return 0 if backup_all(arg) else 1
     elif cmd == "offsite":
         return 0 if offsite() else 1
     elif cmd == "prune":

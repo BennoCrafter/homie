@@ -5,8 +5,10 @@ The portal (no Docker access) shows these files on /admin:
                       source, releases (GitHub release notes), port, commits + recentCommits (apps built from a clone)
   updates-log.jsonl   history, one JSON object per line: app, action, state, at, source, from, to, output
   health.json         checks from `homie watch`
+  backups.json        app backups, the offsite copy and Time Machine, from `homie watch` and after a Run now
   logs/<app>.log      first line: unix time taken, then `docker compose logs`
-and drops requests/<action>@<app> files that `homie process-requests` handles.
+and drops requests/<action>@<app> files that `homie process-requests` handles. It also writes
+timemachine.json ({"registered": bool}): whether homie shows and watches this Mac's Time Machine.
 """
 import fcntl
 import json
@@ -23,6 +25,8 @@ STATUS_PATH = PORTAL_DATA / "updates.json"
 LOG_PATH = PORTAL_DATA / "updates-log.jsonl"
 HEALTH_PATH = PORTAL_DATA / "health.json"
 AUTO_PATH = PORTAL_DATA / "autoupdate.json"
+BACKUPS_PATH = PORTAL_DATA / "backups.json"
+TIMEMACHINE_PATH = PORTAL_DATA / "timemachine.json"
 LOGS_DIR = PORTAL_DATA / "logs"
 REQUESTS_DIR = PORTAL_DATA / "requests"
 # homie's own bookkeeping (watch state, last offsite sync, …)

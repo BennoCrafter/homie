@@ -8,9 +8,10 @@ import time
 import urllib.error
 import urllib.request
 
+import timemachine
 from common import AGENT_PREFIX, APPS_DIR, BACKUP_DIR, CONFIG, SRV_ROOT, VERSION, docker_ready
 from compose import apps, containers, services
-from report import STATE_DIR, read_json
+from report import STATE_DIR, TIMEMACHINE_PATH, read_json
 
 RELEASES_URL = "https://api.github.com/repos/BennoCrafter/homie/releases/latest"
 VERSION_LABEL = "org.opencontainers.image.version"
@@ -221,6 +222,10 @@ def health_checks():
         "Run `rclone config`, then set [offsite] remote in homie.toml" if not remote else "Run `homie offsite` and check ~/Library/Logs/offsite.log",
     ))
 
+    if read_json(TIMEMACHINE_PATH, {}).get("registered"):
+        good, detail = timemachine.health(timemachine.info(), notify["backup_max_age_hours"])
+        results.append(check("Time Machine", good, detail, "Connect the disk and look at System Settings › Time Machine, or run `homie setup timemachine`"))
+
     uid = os.getuid()
     loaded = subprocess.run(["launchctl", "print", f"gui/{uid}/{DAEMON}"], capture_output=True, text=True)
     running = loaded.returncode == 0 and "state = running" in loaded.stdout
@@ -245,4 +250,22 @@ def health_report():
         "version": VERSION,
         "latestVersion": read_json(STATE_DIR / "latest.json", {}).get("version"),
         "checks": health_checks(),
+    }
+
+
+def backups_report():
+    """backups.json for the portal's Backups page: app backups, the offsite copy and Time Machine."""
+    rows = []
+    for app in apps():
+        if (APPS_DIR / app / "backup.sh").is_file():
+            files = [f.stat() for f in (BACKUP_DIR / app).rglob("*") if f.is_file()]
+            rows.append({"app": app, "at": int(max(f.st_mtime for f in files)) if files else None,
+                         "files": len(files), "bytes": sum(f.st_size for f in files)})
+    return {
+        "checkedAt": int(time.time()),
+        "maxAgeHours": CONFIG["notify"]["backup_max_age_hours"],
+        "schedule": {"backup": CONFIG["schedule"]["backup"], "offsite": CONFIG["schedule"]["offsite"]},
+        "apps": rows,
+        "offsite": {"remote": CONFIG["offsite"]["remote"], "at": read_json(STATE_DIR / "offsite.json", {}).get("at")},
+        "timeMachine": timemachine.info(),
     }
