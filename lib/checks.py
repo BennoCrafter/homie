@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 import timemachine
-from common import AGENT_PREFIX, APPS_DIR, BACKUP_DIR, CONFIG, SRV_ROOT, VERSION, docker_ready
+from common import AGENT_PREFIX, APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, SRV_ROOT, VERSION, docker_ready
 from compose import apps, containers, services
 from report import STATE_DIR, TIMEMACHINE_PATH, read_json
 
@@ -190,37 +190,44 @@ def health_checks():
     results.append(check("Docker", docker, "engine running" if docker else "not running", "Open OrbStack, or run `homie up`"))
 
     if docker:
-        broken = []
+        stopped_on_purpose = set(read_json(STATE_DIR / "stopped.json", []))
+        broken, up, paused = [], 0, 0
         for app in apps():
             states = containers(app)
             bad = [c.get("Service", "?") for c in states if c.get("State") != "running" or c.get("Health") == "unhealthy"]
-            if not states or bad:
+            if states and not bad:
+                up += 1
+            elif app in stopped_on_purpose:
+                paused += 1
+            else:
                 broken.append(f"{app} ({', '.join(bad) or 'not started'})")
-        stopped_on_purpose = set(read_json(STATE_DIR / "stopped.json", []))
-        broken = [b for b in broken if b.split(" ", 1)[0] not in stopped_on_purpose]
-        results.append(check("Apps", not broken, ", ".join(broken) or f"{len(apps())} running", "See `homie logs <app>`, then `homie up <app>`"))
+        detail = f"{up} of {len(apps())} running" + (f", {paused} stopped on purpose" if paused else "") + (": " + ", ".join(broken) if broken else "")
+        results.append(check("Apps", not broken, detail, "See `homie logs <app>`, then `homie up <app>`"))
 
     usage = shutil.disk_usage(SRV_ROOT)
     percent = round(usage.used / usage.total * 100)
-    results.append(check("Disk", percent < notify["disk_percent"], f"{percent}% used", "Free space: `homie prune`, or old backups"))
+    results.append(check("Disk", percent < notify["disk_percent"], f"{percent}% used, {usage.free / 1e9:.0f} GB free of {usage.total / 1e9:.0f} GB", "Free space: `homie prune`, or old backups"))
 
-    stale = []
+    stale, ages = [], []
     for app in apps():
         if (APPS_DIR / app / "backup.sh").is_file():
             age = newest_file_age_hours(BACKUP_DIR / app)
+            ages.append(age)
             if age is None or age > notify["backup_max_age_hours"]:
                 stale.append(f"{app} ({'none' if age is None else f'{age:.0f}h old'})")
-    results.append(check("Backups", not stale, ", ".join(stale) or "all recent", "Run `homie backup` and check ~/Library/Logs/backup.log"))
+    recent = f"{len(ages)} apps in {BACKUP_DIR}, oldest {max(ages):.0f}h ago" if ages and not stale else "no app has a backup.sh"
+    results.append(check("Backups", not stale, ", ".join(stale) or recent, "Run `homie backup` and check ~/Library/Logs/backup.log"))
 
     remote = CONFIG["offsite"]["remote"]
     synced = read_json(STATE_DIR / "offsite.json", {}).get("at")
     age = (time.time() - synced) / 3600 if synced else None
-    results.append(check(
-        "Offsite backup",
-        remote and age is not None and age < notify["backup_max_age_hours"],
-        "not configured" if not remote else "never synced" if age is None else f"synced {age:.0f}h ago",
-        "Run `rclone config`, then set [offsite] remote in homie.toml" if not remote else "Run `homie offsite` and check ~/Library/Logs/offsite.log",
-    ))
+    if remote:  # off is a choice, not a problem
+        results.append(check(
+            "Offsite backup",
+            age is not None and age < notify["backup_max_age_hours"],
+            "never synced" if age is None else f"synced {age:.0f}h ago to {remote}",
+            "Run `homie offsite` and check ~/Library/Logs/offsite.log",
+        ))
 
     if read_json(TIMEMACHINE_PATH, {}).get("registered"):
         good, detail = timemachine.health(timemachine.info(), notify["backup_max_age_hours"])
@@ -265,6 +272,8 @@ def backups_report():
         "checkedAt": int(time.time()),
         "maxAgeHours": CONFIG["notify"]["backup_max_age_hours"],
         "schedule": {"backup": CONFIG["schedule"]["backup"], "offsite": CONFIG["schedule"]["offsite"]},
+        "dir": str(BACKUP_DIR),
+        "keepDays": BACKUP_KEEP_DAYS,
         "apps": rows,
         "offsite": {"remote": CONFIG["offsite"]["remote"], "at": read_json(STATE_DIR / "offsite.json", {}).get("at")},
         "timeMachine": timemachine.info(),
