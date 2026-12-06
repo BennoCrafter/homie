@@ -69,7 +69,8 @@ function savedView() {
 
 applyCachedTheme();
 installIconFallback();
-// Admin › Appearance shows this page in a frame and sends the theme being edited
+// Admin › Appearance shows this page in a frame and sends the theme being edited; there it's a picture, not links
+if (window.parent !== window) document.addEventListener("click", (event) => event.preventDefault(), true);
 window.addEventListener("message", ({ origin, data }) => {
   if (origin === location.origin && data?.theme) applyTheme(data.theme);
 });
