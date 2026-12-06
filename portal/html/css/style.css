@@ -741,6 +741,24 @@ a.button .glyph {
   margin: 0;
 }
 
+/* ---- Backups ---- */
+
+.backups-card .card-head {
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.backups-card progress {
+  width: 100%;
+  margin-bottom: 12px;
+  accent-color: var(--accent);
+}
+
+.backups-card .facts + .commits {
+  margin-top: 12px;
+}
+
 /* ---- Apps ---- */
 
 .app-grid {

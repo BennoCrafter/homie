@@ -14,12 +14,15 @@ same as JSON, /api/status?i=<n> just the n-th visible service. The checks run
 here on the server, not in the browser.
 
 Host actions: the portal has no Docker access. POST /api/<action>/<app> (update,
-restart, stop, start, logs, check, self-update, watch) drops DATA_DIR/requests/<action>@<app>,
+restart, stop, start, logs, check, self-update, watch, and for the Backups page backup,
+offsite, timemachine, backup-status) drops DATA_DIR/requests/<action>@<app>,
 which `homie process-requests` on the host picks up. homie writes the results:
 updates.json (state and versions per app), updates-log.jsonl (history),
-health.json (checks from `homie watch`) and logs/<app>.log. POST
+health.json (checks from `homie watch`), backups.json and logs/<app>.log. POST
 /api/autoupdate/<app> with {"enabled": bool} edits autoupdate.json, read by the
-nightly `homie auto-update`. GET /api/updates returns all of it.
+nightly `homie auto-update`; POST /api/timemachine-register/all with the same body
+writes timemachine.json (homie shows and watches Time Machine only when registered).
+GET /api/updates returns all of it.
 
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
@@ -61,8 +64,12 @@ AUTOUPDATE_PATH = os.path.join(DATA_DIR, "autoupdate.json")
 UPDATES_LOG_PATH = os.path.join(DATA_DIR, "updates-log.jsonl")
 UPDATES_LOG_SHOWN = 50
 HEALTH_PATH = os.path.join(DATA_DIR, "health.json")
+BACKUPS_PATH = os.path.join(DATA_DIR, "backups.json")
+TIMEMACHINE_PATH = os.path.join(DATA_DIR, "timemachine.json")
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
-HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch")
+HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
+# Switches the portal stores itself: body {"enabled": bool}
+TOGGLES = ("autoupdate", "timemachine-register")
 MAX_CONFIG_BYTES = 1_000_000
 # Compose app folder names; srv on the host also checks the name is a real app
 APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -102,6 +109,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "auto": read_json(AUTOUPDATE_PATH, []),
                 "log": read_log(UPDATES_LOG_PATH, UPDATES_LOG_SHOWN),
                 "health": read_json(HEALTH_PATH, None),
+                "backups": read_json(BACKUPS_PATH, None),
+                "timeMachineRegistered": bool(read_json(TIMEMACHINE_PATH, {}).get("registered")),
             })
         elif path == "/api/icons":
             names = sorted(n for n in os.listdir(ICONS_DIR) if ICON_NAME.match(n)) if os.path.isdir(ICONS_DIR) else []
@@ -120,10 +129,10 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if urlsplit(self.path).path == "/api/icon":
             return self.save_icon()
         match = re.fullmatch(r"/api/([a-z-]+)/([^/]+)", urlsplit(self.path).path)
-        if not match or not APP_NAME.match(match[2]) or match[1] not in (*HOST_ACTIONS, "autoupdate"):
+        if not match or not APP_NAME.match(match[2]) or match[1] not in (*HOST_ACTIONS, *TOGGLES):
             return self.send_json(404, {"error": "unknown endpoint or app"})
         action, app = match.groups()
-        if action != "autoupdate":
+        if action not in TOGGLES:
             # "<action>@<app>": '@' can't appear in an app name, so homie on the host can split it safely
             os.makedirs(REQUESTS_DIR, exist_ok=True)
             open(os.path.join(REQUESTS_DIR, f"{action}@{app}"), "w").close()
@@ -134,6 +143,9 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 raise TypeError
         except (ValueError, KeyError, TypeError):
             return self.send_json(400, {"error": 'body must be {"enabled": true|false}'})
+        if action == "timemachine-register":
+            write_json(TIMEMACHINE_PATH, {"registered": enabled})
+            return self.send_json(200, {"registered": enabled})
         auto = set(read_json(AUTOUPDATE_PATH, []))
         auto.add(app) if enabled else auto.discard(app)
         write_json(AUTOUPDATE_PATH, sorted(auto))

@@ -1,6 +1,6 @@
 /**
  * /admin data views: app cards, an app's detail page (versions, release notes or new commits,
- * actions, live logs, history), health and history, all from /api/updates. The server only records
+ * actions, live logs, history), health, backups and history, all from /api/updates. The server only records
  * requests; homie on the host does the work and writes the results back, which we poll for.
  */
 import { ask } from "./confirm.js";
@@ -17,8 +17,11 @@ const LOG_FOLLOW_MS = 5000;
 // Lucide glyph shown on each action's button
 const ACTION_GLYPHS = {
   check: "refresh-cw", update: "download", restart: "rotate-ccw", stop: "square", start: "play",
-  watch: "refresh-cw", "self-update": "download",
+  watch: "refresh-cw", "self-update": "download", backup: "play", offsite: "play", timemachine: "play",
 };
+// Done once backups.json is newer than the request
+const BACKUP_ACTIONS = ["backup", "offsite", "timemachine"];
+const BACKUPS_SHOWN = 10;
 
 // Actions that ask first
 const CONFIRMS = {
@@ -27,7 +30,7 @@ const CONFIRMS = {
   "self-update": () => ({ title: "Install the newest homie release?", message: "The portal restarts and is gone for a moment.", confirm: "Install" }),
 };
 
-let state = { status: {}, auto: [], log: [], health: null };
+let state = { status: {}, auto: [], log: [], health: null, backups: null, timeMachineRegistered: false };
 let services = [];
 // "<action>@<app>" -> server time of the request; done once a newer history entry for it appears
 const pending = new Map();
@@ -43,6 +46,11 @@ export function setServices(list) {
 
 export function installUpdates() {
   document.addEventListener("click", async ({ target }) => {
+    const register = target.closest("[data-tm-register]");
+    if (register) {
+      await post("api/timemachine-register/all", { enabled: register.dataset.tmRegister === "true" });
+      return request("watch", "all"); // the health check appears or goes right away
+    }
     const button = target.closest("[data-action]");
     if (!button) return;
     const { action, app } = button.dataset;
@@ -76,13 +84,17 @@ async function refresh() {
     const [action, app] = key.split("@");
     // watch leaves no history entry; it's done once health.json is newer than the request
     if (action === "watch" && state.health?.checkedAt >= at) pending.delete(key);
+    if (BACKUP_ACTIONS.includes(action) && state.backups?.checkedAt >= at) pending.delete(key);
     if (state.log.some((entry) => entry.action === action && entry.app === app && entry.at >= at && entry.state !== "running")) {
       pending.delete(key);
     }
   }
   render();
   clearTimeout(pollTimer);
-  const busy = pending.size > 0 || Object.values(state.status).some((app) => app.state === "running");
+  // Live Time Machine progress: have homie rewrite backups.json while its page is looked at
+  const backingUp = state.backups?.timeMachine.running && !document.hidden && !document.querySelector("[data-section=backups]").hidden;
+  if (backingUp) post("api/backup-status/all");
+  const busy = backingUp || pending.size > 0 || Object.values(state.status).some((app) => app.state === "running");
   pollTimer = setTimeout(refresh, busy ? POLL_BUSY_MS : POLL_IDLE_MS);
 }
 
@@ -113,6 +125,7 @@ function busy(action, app) {
 function render() {
   renderBadges();
   renderHealth();
+  renderBackups();
   renderApps();
   renderHistory();
   if (detailApp !== null && !document.querySelector("[data-section=app]").hidden) renderDetail(detailApp, { keepLogs: true, ifChanged: true });
@@ -386,6 +399,106 @@ function renderHealth() {
     </ul>`;
 }
 
+// ---- Backups ----
+
+function renderBackups() {
+  const backups = state.backups;
+  if (!backups) return;
+  $("#backups-checked").textContent = `checked ${timeAgo(backups.checkedAt)}`;
+  $("#backups").innerHTML = timeMachineHtml(backups.timeMachine) + appBackupsHtml(backups) + offsiteHtml(backups);
+}
+
+function cardHead(title, extra = "") {
+  return `<div class="card-head"><h2>${title}</h2><span class="spacer"></span>${extra}</div>`;
+}
+
+function runButton(action, label = "Run now") {
+  return actionButton(action, "all", busy(action, "all") ? "Running…" : label, "small");
+}
+
+function timeMachineHtml(tm) {
+  if (!tm.destinations.length) {
+    return `<div class="card">${cardHead("Time Machine")}<p class="muted">Not set up. On the server, run <code>homie setup timemachine</code> to choose a disk and a schedule.</p></div>`;
+  }
+  const names = tm.destinations.map((disk) => escapeHtml(disk.name)).join(", ");
+  if (!state.timeMachineRegistered) {
+    return `<div class="card">
+      ${cardHead("Time Machine", `<button type="button" class="small primary" data-tm-register="true">Register</button>`)}
+      <p class="muted">Found on this Mac (${names}, ${escapeHtml(tm.schedule)}) but not watched by homie. Register it to see its backups here and get alerts.</p>
+    </div>`;
+  }
+  const last = Math.max(0, ...tm.destinations.map((disk) => disk.lastBackup || 0));
+  const away = tm.destinations.some((disk) => disk.kind === "Local" && !disk.mounted);
+  const [label, tone] = tm.running
+    ? [`Backing up…${tm.percent != null ? ` ${tm.percent}%` : ""}`, "busy"]
+    : away
+      ? ["Disk not connected", "bad"]
+      : [last ? `Last backup ${timeAgo(last)}` : "No backup yet", last ? "ok" : "bad"];
+  const buttons = `<span class="pill tone-${tone}">${escapeHtml(label)}</span>
+    ${runButton("timemachine", "Back up now")}
+    <button type="button" class="small" data-tm-register="false">Unregister</button>`;
+  return `<div class="card backups-card">
+    ${cardHead("Time Machine", buttons)}
+    ${tm.running && tm.percent != null ? `<progress max="100" value="${tm.percent}"></progress>` : ""}
+    ${tm.destinations.map((disk) => diskHtml(disk, tm)).join("")}
+  </div>`;
+}
+
+function diskHtml(disk, tm) {
+  const total = (disk.bytesUsed || 0) + (disk.bytesAvailable || 0);
+  const day = (at) => new Date(at * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `
+    <dl class="facts">
+      <dt>Disk</dt><dd>${escapeHtml(disk.name)} <span class="muted">${disk.mounted ? "connected" : "not connected"}${disk.encrypted == null ? "" : disk.encrypted ? " · encrypted" : " · not encrypted"}</span></dd>
+      <dt>Schedule</dt><dd>${escapeHtml(tm.schedule)}</dd>
+      <dt>Last backup</dt><dd>${disk.lastBackup ? `${day(disk.lastBackup)} <span class="muted">${timeAgo(disk.lastBackup)}</span>` : "none yet"}${disk.lastFailed ? ` <span class="tag bad">LAST RUN FAILED</span>` : ""}</dd>
+      ${total ? `<dt>Space</dt><dd>${fileSize(disk.bytesUsed)} used of ${fileSize(total)} <span class="muted">${fileSize(disk.bytesAvailable)} free</span></dd>` : ""}
+      <dt>Backups kept</dt><dd>${disk.backups.length}</dd>
+    </dl>
+    ${disk.backups.length ? `<ul class="commits">${disk.backups.slice(0, BACKUPS_SHOWN).map((at) => `<li>${day(at)} <span class="muted">${timeAgo(at)}</span></li>`).join("")}</ul>` : ""}`;
+}
+
+function appBackupsHtml({ apps, schedule, maxAgeHours }) {
+  const rows = apps.map((row) => {
+    const stale = !row.at || Date.now() / 1000 - row.at > maxAgeHours * 3600;
+    return `
+      <li>
+        <span class="icon">${appIcon(row.app)}</span>
+        <span class="linked-text"><a href="#app/${encodeURIComponent(row.app)}">${escapeHtml(serviceOf(row.app)?.name || row.app)}</a>
+          <span class="muted">${row.files} ${row.files === 1 ? "file" : "files"} · ${fileSize(row.bytes)}</span></span>
+        <span class="pill tone-${stale ? "bad" : "ok"}">${row.at ? timeAgo(row.at) : "never"}</span>
+      </li>`;
+  });
+  return `<div class="card backups-card">
+    ${cardHead("App backups", `<span class="muted">nightly at ${escapeHtml(schedule.backup)}</span>${apps.length ? runButton("backup") : ""}`)}
+    ${apps.length ? `<ul class="linked">${rows.join("")}</ul>` : `<p class="muted">No app has a <code>backup.sh</code> yet.</p>`}
+  </div>`;
+}
+
+function offsiteHtml({ offsite, schedule }) {
+  if (!offsite.remote) {
+    return `<div class="card">${cardHead("Offsite")}<p class="muted">Off. Run <code>rclone config</code> on the server, then set <code>[offsite] remote</code> in homie.toml.</p></div>`;
+  }
+  return `<div class="card backups-card">
+    ${cardHead("Offsite", `<span class="muted">nightly at ${escapeHtml(schedule.offsite)}</span>${runButton("offsite")}`)}
+    <dl class="facts">
+      <dt>Remote</dt><dd class="mono">${escapeHtml(offsite.remote)}</dd>
+      <dt>Last sync</dt><dd>${offsite.at ? timeAgo(offsite.at) : "never"}</dd>
+    </dl>
+  </div>`;
+}
+
+function fileSize(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes || 0;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return `${value.toFixed(unit && value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
 // ---- History ----
 
 const HISTORY_FILTERS = {
@@ -474,6 +587,8 @@ function historyLabel({ app, action, state: result }) {
   if (action === "check") return app === "all" ? "Checked all apps for updates" : `Checked ${name} for updates`;
   if (action === "self-update") return `${result === "failed" ? "Update of" : "Updated"} <strong>homie</strong>`;
   if (action === "prune") return "Removed unused images";
+  if (action === "offsite") return "Offsite backup";
+  if (action === "timemachine") return "Started a Time Machine backup";
   return `${(result === "failed" ? FAILED_WORDS : ACTION_WORDS)[action] || escapeHtml(action)} ${name}`;
 }
 
