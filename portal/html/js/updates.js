@@ -35,6 +35,7 @@ let services = [];
 // "<action>@<app>" -> server time of the request; done once a newer history entry for it appears
 const pending = new Map();
 let pollTimer = null;
+let wasBackingUp = false;
 let detailApp = null; // app whose detail page is shown
 let logsRun = 0; // bumped to stop a running log follower
 let detailKey = ""; // what the detail page was last rendered from
@@ -94,6 +95,9 @@ async function refresh() {
   // Live Time Machine progress: have homie rewrite backups.json while its page is looked at
   const backingUp = state.backups?.timeMachine.running && !document.hidden && !document.querySelector("[data-section=backups]").hidden;
   if (backingUp) post("api/backup-status/all");
+  // Just finished: once more a little later, when macOS has added the new backup to its list
+  if (wasBackingUp && !state.backups?.timeMachine.running) setTimeout(() => post("api/backup-status/all"), 5000);
+  wasBackingUp = Boolean(state.backups?.timeMachine.running);
   const busy = backingUp || pending.size > 0 || Object.values(state.status).some((app) => app.state === "running");
   pollTimer = setTimeout(refresh, busy ? POLL_BUSY_MS : POLL_IDLE_MS);
 }
@@ -256,6 +260,14 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       </label>
     </div>
 
+    ${cliHtml([
+      [`homie update ${name}`, "pull the newest version and recreate"],
+      [`homie restart ${name}`, "restart its containers"],
+      [`homie down ${name}`, `stop it (start again: homie up ${name})`],
+      [`homie logs ${name}`, "follow its logs"],
+      [`nano ~/srv/apps/${name}/compose.yml`, `change it, then: homie up ${name}`],
+    ])}
+
     <div class="detail-grid">
       <div class="card">
         <h2>Version</h2>
@@ -401,10 +413,15 @@ function renderHealth() {
 
 // ---- Backups ----
 
+let backupsKey = "";
+
 function renderBackups() {
   const backups = state.backups;
   if (!backups) return;
-  $("#backups-checked").textContent = `checked ${timeAgo(backups.checkedAt)}`;
+  const key = JSON.stringify([backups, state.timeMachineRegistered, [...pending.keys()], services.map((s) => s.name)]);
+  if (key === backupsKey) return; // a poll with nothing new doesn't close an open "From the terminal"
+  backupsKey = key;
+  $("#backups-checked").textContent = `checked ${new Date(backups.checkedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   $("#backups").innerHTML = timeMachineHtml(backups.timeMachine) + appBackupsHtml(backups) + offsiteHtml(backups);
 }
 
@@ -412,13 +429,27 @@ function cardHead(title, extra = "") {
   return `<div class="card-head"><h2>${title}</h2><span class="spacer"></span>${extra}</div>`;
 }
 
-function runButton(action, label = "Run now") {
-  return actionButton(action, "all", busy(action, "all") ? "Running…" : label, "small");
+/** The same from a terminal on the server: [[command, what it does], …]. */
+function cliHtml(commands) {
+  return `<details class="cli"><summary>From the terminal</summary><dl class="facts">${commands
+    .map(([command, what]) => `<dt class="mono">${escapeHtml(command)}</dt><dd class="muted">${escapeHtml(what)}</dd>`)
+    .join("")}</dl></details>`;
+}
+
+const TIME_MACHINE_CLI = [
+  ["homie setup timemachine", "choose another disk or schedule"],
+  ["tmutil startbackup", "back up now"],
+  ["tmutil listbackups", "every backup on the disk"],
+  ["tmutil status", "progress of a running backup"],
+];
+
+function runButton(action, label = "Run now", running = false) {
+  return actionButton(action, "all", busy(action, "all") ? "Running…" : label, "small", running || busy(action, "all"));
 }
 
 function timeMachineHtml(tm) {
   if (!tm.destinations.length) {
-    return `<div class="card">${cardHead("Time Machine")}<p class="muted">Not set up. On the server, run <code>homie setup timemachine</code> to choose a disk and a schedule.</p></div>`;
+    return `<div class="card">${cardHead("Time Machine")}<p class="muted">Not set up. Connect an external disk to the server, then run <code>homie setup timemachine</code> there to choose the disk and a schedule.</p></div>`;
   }
   const names = tm.destinations.map((disk) => escapeHtml(disk.name)).join(", ");
   if (!state.timeMachineRegistered) {
@@ -435,13 +466,20 @@ function timeMachineHtml(tm) {
       ? ["Disk not connected", "bad"]
       : [last ? `Last backup ${timeAgo(last)}` : "No backup yet", last ? "ok" : "bad"];
   const buttons = `<span class="pill tone-${tone}">${escapeHtml(label)}</span>
-    ${runButton("timemachine", "Back up now")}
+    ${runButton("timemachine", "Back up now", tm.running)}
     <button type="button" class="small" data-tm-register="false">Unregister</button>`;
   return `<div class="card backups-card">
     ${cardHead("Time Machine", buttons)}
-    ${tm.running && tm.percent != null ? `<progress max="100" value="${tm.percent}"></progress>` : ""}
+    ${tm.running ? progressHtml(tm) : ""}
     ${tm.destinations.map((disk) => diskHtml(disk, tm)).join("")}
+    ${cliHtml(TIME_MACHINE_CLI)}
   </div>`;
+}
+
+function progressHtml(tm) {
+  const left = tm.secondsLeft > 0 ? ` · about ${Math.ceil(tm.secondsLeft / 60)} min left` : "";
+  const copied = tm.bytesTotal ? `${fileSize(tm.bytesDone)} of ${fileSize(tm.bytesTotal)}${left}` : "Preparing…";
+  return `<progress max="100" ${tm.percent != null ? `value="${tm.percent}"` : ""}></progress><p class="muted">${escapeHtml(copied)}</p>`;
 }
 
 function diskHtml(disk, tm) {
@@ -458,7 +496,7 @@ function diskHtml(disk, tm) {
     ${disk.backups.length ? `<ul class="commits">${disk.backups.slice(0, BACKUPS_SHOWN).map((at) => `<li>${day(at)} <span class="muted">${timeAgo(at)}</span></li>`).join("")}</ul>` : ""}`;
 }
 
-function appBackupsHtml({ apps, schedule, maxAgeHours }) {
+function appBackupsHtml({ apps, schedule, maxAgeHours, dir, keepDays }) {
   const rows = apps.map((row) => {
     const stale = !row.at || Date.now() / 1000 - row.at > maxAgeHours * 3600;
     return `
@@ -471,13 +509,26 @@ function appBackupsHtml({ apps, schedule, maxAgeHours }) {
   });
   return `<div class="card backups-card">
     ${cardHead("App backups", `<span class="muted">nightly at ${escapeHtml(schedule.backup)}</span>${apps.length ? runButton("backup") : ""}`)}
+    <p class="muted">Each app's <code>backup.sh</code> writes into <code>${escapeHtml(dir || "~/srv/backups")}/&lt;app&gt;</code> on the server's own disk; files older than ${keepDays || 14} days are removed.</p>
     ${apps.length ? `<ul class="linked">${rows.join("")}</ul>` : `<p class="muted">No app has a <code>backup.sh</code> yet.</p>`}
+    ${cliHtml([
+      ["homie backup", "back up every app now"],
+      ["homie backup <app>", "just one app"],
+      [`ls -lh ${dir || "~/srv/backups"}/<app>`, "the files of one app"],
+      ["tail ~/Library/Logs/backup.log", "output of the last runs"],
+      ["apps/<app>/backup.sh", "add one to back up another app: it gets $DATA and $BACKUP"],
+    ])}
   </div>`;
 }
 
 function offsiteHtml({ offsite, schedule }) {
   if (!offsite.remote) {
-    return `<div class="card">${cardHead("Offsite")}<p class="muted">Off. Run <code>rclone config</code> on the server, then set <code>[offsite] remote</code> in homie.toml.</p></div>`;
+    return `<div class="card backups-card">${cardHead("Offsite")}<p class="muted">Off. Copies the app backups, <code>.env</code> files and chosen data folders to cloud storage every night.</p>
+      ${cliHtml([
+        ["rclone config", "create a remote (an encrypted one is best)"],
+        ["nano ~/srv/homie.toml", 'set [offsite] remote = "name:path"'],
+        ["homie offsite", "run the first sync"],
+      ])}</div>`;
   }
   return `<div class="card backups-card">
     ${cardHead("Offsite", `<span class="muted">nightly at ${escapeHtml(schedule.offsite)}</span>${runButton("offsite")}`)}
@@ -485,6 +536,11 @@ function offsiteHtml({ offsite, schedule }) {
       <dt>Remote</dt><dd class="mono">${escapeHtml(offsite.remote)}</dd>
       <dt>Last sync</dt><dd>${offsite.at ? timeAgo(offsite.at) : "never"}</dd>
     </dl>
+    ${cliHtml([
+      ["homie offsite", "sync now"],
+      ["tail ~/Library/Logs/offsite.log", "output of the last runs"],
+      [`rclone lsd ${offsite.remote}`, "what is on the remote"],
+    ])}
   </div>`;
 }
 

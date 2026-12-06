@@ -759,6 +759,31 @@ a.button .glyph {
   margin-top: 12px;
 }
 
+.backups-card > p {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+}
+
+/* "From the terminal": the CLI commands behind a card's buttons */
+.cli {
+  margin: 12px 0;
+  font-size: 0.875rem;
+}
+
+.cli summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cli .facts {
+  margin-top: 8px;
+}
+
+.cli dt {
+  color: inherit;
+  user-select: all;
+}
+
 /* ---- Apps ---- */
 
 .app-grid {
