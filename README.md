@@ -33,7 +33,16 @@ homie portal install && homie up
 | `homie doctor` | every health check, with a hint how to fix what fails (`--json`) |
 | `homie self-update` | `brew upgrade homie` and restart the portal |
 | `homie setup [step]` | setup steps; `homie setup --list` |
+| `homie setup timemachine` | choose the Time Machine disk (never erased) and schedule; asks, so it only runs when named |
 | `homie skill install` | agent skill for Claude Code into `~/.claude/skills/homie` |
+
+## Backups
+
+/admin has a Backups page for all three kinds, each with a button to run it now:
+
+- **App backups**: `apps/<app>/backup.sh`, nightly, for consistent database dumps.
+- **Offsite**: `rclone sync` to `[offsite] remote`.
+- **Time Machine**: the whole Mac, to an external disk. `homie setup timemachine` sets one up; one that macOS already has shows up with a *Register* button. Once registered, homie shows its backups and `homie doctor` / `watch` alert when the disk is missing or the last backup is too old (hourly and daily: `backup_max_age_hours`, weekly: 8 days, manual: never).
 
 ## Background jobs
 
@@ -47,7 +56,7 @@ homie portal install && homie up
 | auto-update | nightly | update apps with *Auto* on in the portal |
 | check | nightly | look for new versions |
 | prune | weekly | remove unused images |
-| watch | every 5 min | health checks, `health.json` for the portal, Home Assistant alerts, commit hand edits in apps/ |
+| watch | every 5 min | health checks, `health.json` and `backups.json` for the portal, Home Assistant alerts, commit hand edits in apps/ |
 
 ## Notifications
 

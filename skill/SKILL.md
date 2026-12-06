@@ -21,6 +21,7 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
 ## Look before you change
 
 - `homie status --json`: apps, containers up, version, update available, last update, backup age.
+- Backups of all kinds (app `backup.sh`, offsite, Time Machine): `~/srv/data/portal/backups.json`, rewritten by `homie watch`. Time Machine is only watched when `timemachine.json` there says `registered`.
 - `homie doctor --json`: health checks with `hint` telling how to fix each failing one.
 - `homie logs <app>` follows logs (interrupt it); for a snapshot use `docker compose -f ~/srv/apps/<app>/compose.yml logs --tail 100`.
 - History of updates and actions: `~/srv/data/portal/updates-log.jsonl`. History of compose changes: `git -C ~/srv/apps log`.
@@ -52,4 +53,5 @@ Themes (presets, colors, card style, background, font) are set in `/admin#appear
 - Don't run `homie down` without an app name: it stops every app, including the portal.
 - Don't delete anything under `~/srv/data` or `~/srv/backups` without the user's explicit OK.
 - Don't print or commit `.env` contents or `ha_token_file`.
+- Don't run `homie setup timemachine` yourself: it asks questions and needs sudo; give the user the command.
 - Don't edit LaunchAgents by hand; change `[schedule]` in homie.toml and run `homie setup jobs` (restarts `homie daemon`). Job output is in `~/Library/Logs/<job>.log`.
