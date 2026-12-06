@@ -1452,6 +1452,15 @@ body.editing .service.dragging {
   visibility: hidden;
 }
 
+/* A group is moved by its heading */
+.editing .group-title {
+  cursor: grab;
+}
+
+.editing .group.dragging {
+  opacity: 0.4;
+}
+
 /* An empty group still takes a drop */
 .editing .service-list {
   min-height: 3rem;

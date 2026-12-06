@@ -60,7 +60,9 @@ export function groupServices(services) {
 }
 
 function groupHtml({ name, items }, dots) {
-  const heading = name ? `<h2 class="group-title">${escapeHtml(name)}</h2>` : "";
+  // In edit mode a group is moved by dragging its heading
+  const draggable = document.body.classList.contains("editing") ? ` draggable="true"` : "";
+  const heading = name ? `<h2 class="group-title"${draggable}>${escapeHtml(name)}</h2>` : "";
   return `
     <section class="group" data-group="${escapeHtml(name)}">
       ${heading}

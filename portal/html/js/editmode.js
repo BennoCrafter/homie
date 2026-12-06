@@ -1,6 +1,7 @@
 /**
  * Dashboard edit mode (/?edit, opened from /admin): drag tiles to reorder them (the others make room
- * while dragging; dragging into another group moves the service there), click a tile to edit it, "+ Add service" for a new one.
+ * while dragging; dragging into another group moves the service there), drag a group's heading to move
+ * the whole group, click a tile to edit it, "+ Add service" for a new one.
  * Every change is saved to config.json right away. "Theme" opens the theme controls in a side panel.
  */
 import { ask } from "./confirm.js";
@@ -17,7 +18,7 @@ const SAVE_DELAY_MS = 600;
 export function installEditMode(state, reload) {
   document.body.classList.add("editing");
   $(".toolbar").innerHTML = `
-    <span class="muted">Drag to reorder · click to edit</span>
+    <span class="muted">Drag tiles or group names to reorder · click to edit</span>
     <button type="button" class="small" data-theme>Theme</button>
     <button type="button" class="small" data-add>+ Add service</button>
     <a class="button primary" href="./">Done</a>`;
@@ -88,7 +89,7 @@ export function installEditMode(state, reload) {
 
   services.addEventListener("dragstart", ({ target, dataTransfer }) => {
     normalized();
-    dragged = target.closest(".service");
+    dragged = target.closest(".service") || target.closest(".group"); // a tile, or a group by its heading
     dropped = false;
     dataTransfer.effectAllowed = "move";
     // After the browser took its picture of the tile, it turns into the empty slot it will land in
@@ -98,6 +99,15 @@ export function installEditMode(state, reload) {
   services.addEventListener("dragover", (event) => {
     if (!dragged) return;
     event.preventDefault();
+    if (dragged.matches(".group")) {
+      // Above or below the group under the pointer, by its upper or lower half
+      const group = event.target.closest(".group");
+      if (!group || group === dragged) return;
+      const { top, height } = group.getBoundingClientRect();
+      const next = event.clientY < top + height / 2 ? group : group.nextElementSibling;
+      if (next !== dragged && dragged.nextElementSibling !== next) slide(() => services.insertBefore(dragged, next));
+      return;
+    }
     const tile = event.target.closest(".service");
     const list = event.target.closest(".service-list");
     if (tile === dragged || (tile && tile.getAnimations().length)) return; // a sliding tile's box is still moving

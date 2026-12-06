@@ -9,7 +9,7 @@ homie up portal
 A tiny Python server (`server.py`, stdlib only) serves the app from `html/` and your data from `~/srv/data/portal`. `homie self-update` updates it together with homie.
 
 ## Configure
-Use *Edit dashboard* in `/admin` (opens `/?edit`: drag tiles to reorder, the others make room as you drag, also into another group; click a tile to edit it; *+ Add service*; *Theme*), or edit `config.json` in the data folder. Open pages pick up changes automatically. 
+Use *Edit dashboard* in `/admin` (opens `/?edit`: drag tiles to reorder, the others make room as you drag, also into another group; drag a group's name to move the whole group; click a tile to edit it; *+ Add service*; *Theme*), or edit `config.json` in the data folder. Open pages pick up changes automatically. 
 
 ```json
 {
