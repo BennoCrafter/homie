@@ -1572,6 +1572,7 @@ fieldset.address label {
   max-height: min(360px, 60vh);
   max-width: 320px;
   overflow: auto;
+  overscroll-behavior: contain; /* at the list's end the page must not scroll: that closes the menu */
   padding: 4px;
   color: var(--fg);
   background: var(--card);
