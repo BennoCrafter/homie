@@ -1,4 +1,5 @@
-"""Compose apps: apps/<app>/compose.yml with data in data/<app>."""
+"""Compose apps: apps/<app>/compose.yml with data in data/<app>. A compose.vpn.yml next to it
+(written by lib/vpn.py) is added on top."""
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import sys
 from common import APPS_DIR, DATA_DIR, TZ
 
 COMPOSE_NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+VPN_OVERRIDE = "compose.vpn.yml"
 
 
 def compose_file(name):
@@ -15,6 +17,13 @@ def compose_file(name):
         if path.is_file():
             return path
     return None
+
+
+def file_args(name, base=False):
+    """-f arguments for docker compose: the app's file, plus its VPN override unless base."""
+    file = compose_file(name)
+    override = file.parent / VPN_OVERRIDE
+    return ["-f", str(file), *(["-f", str(override)] if override.is_file() and not base else [])]
 
 
 def apps():
@@ -31,7 +40,7 @@ def compose(name, *args, capture=False):
         return (False, "") if capture else False
     (DATA_DIR / name).mkdir(parents=True, exist_ok=True)
     print(f"── {name}: docker compose {' '.join(args)}", flush=True)
-    command = ["docker", "compose", "-f", str(file), *args]
+    command = ["docker", "compose", *file_args(name), *args]
     env = {**os.environ, "DATA": str(DATA_DIR / name), "TZ": TZ}
     if not capture:
         return subprocess.run(command, cwd=file.parent, env=env).returncode == 0
@@ -43,11 +52,11 @@ def compose(name, *args, capture=False):
     return process.wait() == 0, "".join(output)
 
 
-def query(name, *args):
+def query(name, *args, base=False):
     """Quiet docker compose call whose stdout we parse; None if it fails."""
     file = compose_file(name)
     env = {**os.environ, "DATA": str(DATA_DIR / name), "TZ": TZ}
-    result = subprocess.run(["docker", "compose", "-f", str(file), *args], cwd=file.parent, env=env, capture_output=True, text=True)
+    result = subprocess.run(["docker", "compose", *file_args(name, base), *args], cwd=file.parent, env=env, capture_output=True, text=True)
     return result.stdout if result.returncode == 0 else None
 
 
@@ -60,7 +69,7 @@ def containers(name):
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
-def services(name):
-    """{service: {image, ports, build, …}} from the resolved compose file."""
-    out = query(name, "config", "--format", "json")
+def services(name, base=False):
+    """{service: {image, ports, build, …}} from the resolved compose file (base: without the VPN override)."""
+    out = query(name, "config", "--format", "json", base=base)
     return json.loads(out).get("services", {}) if out else {}

@@ -20,6 +20,7 @@ import checks  # noqa: E402
 import common  # noqa: E402
 import server  # noqa: E402
 import timemachine  # noqa: E402
+import vpn  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("homie_cli", str(ROOT / "bin" / "homie"))
 homie = importlib.util.module_from_spec(importlib.util.spec_from_loader("homie_cli", loader))
@@ -182,6 +183,56 @@ class PortalTest(unittest.TestCase):
         self.assertTrue(server.ICON_NAME.match("my-logo.svg"))
         for bad in ("../x.png", "x.html", ".png", "a/b.png"):
             self.assertFalse(server.ICON_NAME.match(bad))
+
+
+class VpnTest(unittest.TestCase):
+    def test_read_state_checks_every_value(self):
+        vpn.write_json(vpn.STATE_PATH, {"enabled": "yes", "apps": {"a": {"route": True, "off": "pause"}, "b": {"route": 1, "off": "rm -rf"}, "c": []}})
+        self.assertEqual(vpn.read_state(), {"enabled": False, "apps": {"a": {"route": True, "off": "pause"}, "b": {"route": False, "off": "direct"}}})
+
+    def test_overrides(self):
+        self.assertEqual(vpn.port_spec({"target": 80, "published": "8080", "protocol": "tcp"}), "8080:80/tcp")
+        self.assertEqual(vpn.port_spec({"host_ip": "127.0.0.1", "target": 9000, "published": "9000", "protocol": "udp"}), "127.0.0.1:9000:9000/udp")
+        override = vpn.app_override({"web": {}, "db": {}})
+        self.assertIn('  "web":\n    network_mode: "container:gluetun"\n    ports: !reset []', override)
+        self.assertEqual(override.count("network_mode"), 2)
+        self.assertTrue(vpn.gluetun_override(["8080:80/tcp"]).endswith('  gluetun:\n    ports:\n      - "8080:80/tcp"\n'))
+
+    def test_apply(self):
+        apps_dir = Path(tempfile.mkdtemp())
+        for app in ("vpn", "web", "dl", "other"):
+            (apps_dir / app).mkdir()
+        ports = {"web": {"web": {"ports": [{"target": 80, "published": "8080", "protocol": "tcp"}]}},
+                "dl": {"dl": {"ports": [{"target": 8112, "published": "8112", "protocol": "tcp"}]}}}
+        calls = []
+
+        def run(state):
+            vpn.write_json(vpn.STATE_PATH, state)
+            calls.clear()
+            with mock.patch.object(vpn, "APPS_DIR", apps_dir), mock.patch.object(vpn, "apps", return_value=["dl", "other", "vpn", "web"]), \
+                 mock.patch.object(vpn, "services", lambda app, base=False: ports.get(app, {})), \
+                 mock.patch.object(vpn, "compose", lambda app, *args, capture: calls.append((app, *args)) or (True, "")), \
+                 mock.patch.object(vpn, "write_status"):
+                self.assertTrue(vpn.apply())
+
+        routes = {"web": {"route": True, "off": "direct"}, "dl": {"route": True, "off": "pause"}}
+        run({"enabled": True, "apps": routes})
+        self.assertTrue((apps_dir / "web" / vpn.OVERRIDE).exists() and (apps_dir / "dl" / vpn.OVERRIDE).exists())
+        self.assertFalse((apps_dir / "other" / vpn.OVERRIDE).exists())
+        self.assertIn('"8112:8112/tcp"', (apps_dir / "vpn" / vpn.OVERRIDE).read_text())
+        self.assertEqual(calls, [("vpn", "up", "-d"), ("dl", "up", "-d", "--force-recreate"), ("web", "up", "-d", "--force-recreate")])
+
+        run({"enabled": False, "apps": routes})  # off: web goes direct, dl pauses
+        self.assertFalse((apps_dir / "web" / vpn.OVERRIDE).exists())
+        self.assertTrue((apps_dir / "dl" / vpn.OVERRIDE).exists())
+        self.assertEqual(calls, [("vpn", "stop"), ("dl", "stop"), ("web", "up", "-d")])
+        self.assertEqual(vpn.paused(vpn.read_state()), {"vpn", "dl"})
+        self.assertTrue({"vpn", "dl"} <= set(vpn.read_json(vpn.STATE_DIR / "stopped.json", [])))
+
+        run({"enabled": True, "apps": {"dl": {"route": False}}})  # dl no longer routed: back on its own network
+        self.assertFalse((apps_dir / "dl" / vpn.OVERRIDE).exists() or (apps_dir / "vpn" / vpn.OVERRIDE).exists())
+        self.assertEqual(calls, [("vpn", "up", "-d"), ("dl", "up", "-d")])
+        self.assertEqual(vpn.read_json(vpn.STATE_DIR / "stopped.json", []), [])
 
 
 class AuthTest(unittest.TestCase):

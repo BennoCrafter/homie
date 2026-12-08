@@ -16,11 +16,12 @@ import chatserver  # noqa: E402
 import checks  # noqa: E402
 import gitops  # noqa: E402
 import timemachine  # noqa: E402
+import vpn  # noqa: E402
 from common import (  # noqa: E402
     APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
     VERSION, ok, wait_docker as docker_up,
 )
-from compose import apps, compose, compose_file, containers  # noqa: E402
+from compose import apps, compose, containers, file_args  # noqa: E402
 from report import (  # noqa: E402
     AUTO_PATH, BACKUPS_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
     locked, log, notify, read_json, set_status, write_json,
@@ -62,6 +63,7 @@ Setup
   init                  Create {CONFIG_PATH}, folders and the apps git repo
   setup   [step..]      Run setup steps (`homie setup --list`)
   setup timemachine     Choose a Time Machine disk and schedule (only runs when named)
+  setup vpn             Proton VPN via gluetun in apps/vpn, managed in the portal (only runs when named)
   portal install [--force]   Write apps/portal/compose.yml serving the bundled portal
   skill install         Install the agent skill into {SKILL_DIR}
   process-requests      Handle buttons pressed in the portal (run by a LaunchAgent)
@@ -76,7 +78,9 @@ def wait_docker():
 CHECK_WORKERS = 4
 # Backups page: run one kind now, or just rewrite backups.json (live Time Machine progress)
 BACKUP_ACTIONS = ("backup", "offsite", "timemachine", "backup-status")
-REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", *BACKUP_ACTIONS)
+# VPN panel: apply vpn.json, or just rewrite vpn-status.json (traffic)
+VPN_ACTIONS = ("vpn", "vpn-status")
+REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", *BACKUP_ACTIONS, *VPN_ACTIONS)
 
 
 def for_each(target, action, *args):
@@ -202,7 +206,7 @@ def process_requests():
             # Request files come from the LAN-facing portal: only known actions and app names are used
             action, _, target = file.name.rpartition("@")
             action = action or "update"  # bare app name: request from an older portal
-            allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"), ("watch", "all"), *((a, "all") for a in BACKUP_ACTIONS))
+            allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"), ("watch", "all"), *((a, "all") for a in (*BACKUP_ACTIONS, *VPN_ACTIONS)))
             if action not in REQUEST_ACTIONS or not allowed:
                 print(f"!! ignoring request {file.name!r}", file=sys.stderr)
                 continue
@@ -218,6 +222,10 @@ def handle(action, app):
         self_update()
     elif action == "watch":
         watch()
+    elif action == "vpn":
+        vpn.apply()
+    elif action == "vpn-status":
+        vpn.write_status()
     elif action in BACKUP_ACTIONS:
         if action == "backup":
             backup_all("" if app == "all" else app)
@@ -237,7 +245,7 @@ def handle(action, app):
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         started = int(time.time())
         result = subprocess.run(
-            ["docker", "compose", "-f", str(compose_file(app)), "logs", "--tail", "300", "--no-color", "--timestamps"],
+            ["docker", "compose", *file_args(app), "logs", "--tail", "300", "--no-color", "--timestamps"],
             cwd=APPS_DIR / app, capture_output=True, text=True,
             env={**os.environ, "DATA": str(DATA_DIR / app)},
         )
@@ -539,6 +547,10 @@ def main(argv):
             require_app(arg)
         wait_docker()
         args = {"up": ["up", "-d", "--remove-orphans"], "down": ["down"], "restart": ["restart"]}[cmd]
+        if cmd == "up" and not arg:
+            # gluetun first, as routed apps join its network; with the VPN off it and paused apps stay down
+            names = sorted(set(apps()) - vpn.paused(vpn.read_state()), key=lambda app: app != vpn.APP)
+            return 0 if all([for_each(app, cmd, *args) for app in names]) else 1
         return 0 if for_each(arg, cmd, *args) else 1
     elif cmd == "logs":
         if not arg:
