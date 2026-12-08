@@ -83,26 +83,30 @@
 
     <!-- Claude Code on the server, from js/chat.js -->
     <section data-section="chat">
-      <div class="section-head">
-        <h1>Chat</h1>
-        <span class="muted" id="chat-state"></span>
-        <span class="spacer"></span>
-        <select id="chat-model" aria-label="Model">
-          <option value="opus">Opus</option>
-          <option value="sonnet" selected>Sonnet</option>
-          <option value="haiku">Haiku</option>
-        </select>
-        <button type="button" id="chat-new">New chat</button>
-      </div>
       <div class="chat">
-        <nav class="chat-list" id="chat-list"></nav>
-        <div class="card chat-pane">
+        <nav class="chat-side">
+          <button type="button" id="chat-new" class="chat-new"><span data-glyph="square-pen"></span>New chat</button>
+          <div class="chat-list" id="chat-list"></div>
+        </nav>
+        <div class="chat-pane">
           <div class="chat-messages" id="chat-messages"></div>
           <form class="chat-form" id="chat-form">
-            <div class="chat-images" id="chat-images"></div>
-            <textarea id="chat-input" rows="2" placeholder="Ask Claude to do something on the server (Enter sends, paste images)" aria-label="Message"></textarea>
-            <button class="primary" id="chat-send">Send</button>
-            <button type="button" class="danger" id="chat-stop" hidden>Stop</button>
+            <div class="chat-composer">
+              <div class="chat-images" id="chat-images"></div>
+              <textarea id="chat-input" rows="1" placeholder="Ask Claude to do something on the server…" aria-label="Message"></textarea>
+              <div class="chat-tools">
+                <select id="chat-model" aria-label="Model">
+                  <option value="opus">Opus</option>
+                  <option value="sonnet" selected>Sonnet</option>
+                  <option value="haiku">Haiku</option>
+                </select>
+                <span class="chat-state" id="chat-state"></span>
+                <span class="spacer"></span>
+                <button class="chat-send" id="chat-send" aria-label="Send"><span data-glyph="arrow-up"></span></button>
+                <button type="button" class="chat-stop" id="chat-stop" aria-label="Stop" hidden><span data-glyph="square"></span></button>
+              </div>
+            </div>
+            <p class="chat-hint">Enter sends, Shift+Enter for a new line, paste images. Claude runs on the server with full admin rights.</p>
           </form>
         </div>
       </div>

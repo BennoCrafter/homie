@@ -14,6 +14,8 @@ const POLL_RUNNING_MS = 700;
 const POLL_IDLE_MS = 5000;
 // The input field a tool step shows in its one-line summary
 const TOOL_SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "url", "description", "prompt"];
+const TOOL_GLYPHS = { Bash: "terminal", Read: "file-text", Write: "file-plus", Edit: "pencil", MultiEdit: "pencil", Grep: "search", Glob: "folder-search", WebFetch: "globe", WebSearch: "globe", Task: "bot", TodoWrite: "list-checks" };
+const SUGGESTIONS = ["Are all apps healthy?", "How much disk space is left?", "Show the last errors in the Jellyfin log", "Is the VPN connected?"];
 
 let chatId = ""; // conversation shown
 let seen = 0; // entries of it already rendered
@@ -36,7 +38,12 @@ function open(id) {
   seen = 0;
   images = [];
   renderImages();
-  $("#chat-messages").innerHTML = id ? "" : `<p class="message">Ask Claude to do something on the server: check an app, read logs, add a service, update homie.</p>`;
+  $("#chat-messages").innerHTML = id ? "" : `
+    <div class="chat-empty">
+      <h2>What should Claude do on the server?</h2>
+      <p class="muted">Check an app, read logs, add a service, update homie.</p>
+      <div class="chat-suggestions">${SUGGESTIONS.map((text) => `<button type="button" data-suggest="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>
+    </div>`;
   for (const link of document.querySelectorAll("#chat-list a")) link.classList.toggle("active", link.dataset.chat === id);
   setRunning(false);
   poll();
@@ -85,7 +92,8 @@ async function poll() {
     for (const entry of chat.messages) render(entry);
     seen = chat.total;
     $("#chat-partial")?.remove();
-    if (chat.partial) box.insertAdjacentHTML("beforeend", `<div class="msg assistant" id="chat-partial">${markdown(chat.partial)}</div>`);
+    if (chat.partial) box.insertAdjacentHTML("beforeend", `<div class="msg assistant streaming" id="chat-partial">${markdown(chat.partial)}</div>`);
+    else if (chat.running) box.insertAdjacentHTML("beforeend", `<div class="msg typing" id="chat-partial"><span></span><span></span><span></span></div>`);
     if (atBottom || chat.messages.length) box.scrollTop = box.scrollHeight;
     $("#chat-model").value = chat.model || "sonnet";
     if (running && !chat.running) loadList(); // a title or the working dot changed
@@ -107,7 +115,7 @@ function render(entry) {
     const key = TOOL_SUMMARY_KEYS.find((name) => typeof entry.input?.[name] === "string");
     box.insertAdjacentHTML("beforeend", `
       <details class="msg tool" data-tool="${escapeHtml(entry.id)}">
-        <summary>${lucideGlyph("wrench")}<b>${escapeHtml(entry.name)}</b> <span>${escapeHtml(key ? entry.input[key] : "")}</span></summary>
+        <summary>${lucideGlyph(TOOL_GLYPHS[entry.name] || "wrench")}<b>${escapeHtml(entry.name)}</b> <span>${escapeHtml(key ? entry.input[key] : "")}</span>${lucideGlyph("chevron-right")}</summary>
         <pre>${escapeHtml(JSON.stringify(entry.input, null, 2))}</pre>
       </details>`);
   } else if (entry.role === "tool_result") {
@@ -134,6 +142,13 @@ function setRunning(value) {
   $("#chat-state").textContent = value ? "Claude is working…" : "";
 }
 
+/** The message box grows with its text, up to a third of the window. */
+function fitInput() {
+  const input = $("#chat-input");
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, innerHeight / 3)}px`;
+}
+
 /** The conversation to add to; a new one is made on the first message or image. */
 async function ensureChat() {
   if (chatId) return chatId;
@@ -151,6 +166,7 @@ async function send() {
     const id = await ensureChat();
     await api(`/${id}/send`, { method: "POST", body: JSON.stringify({ text, images, model: $("#chat-model").value }) });
     $("#chat-input").value = "";
+    fitInput();
     images = [];
     renderImages();
     setRunning(true);
@@ -185,6 +201,14 @@ function renderImages() {
 
 function install() {
   installed = true;
+  for (const element of document.querySelectorAll("[data-section=chat] [data-glyph]")) element.outerHTML = lucideGlyph(element.dataset.glyph);
+  $("#chat-input").addEventListener("input", fitInput);
+  $("#chat-messages").addEventListener("click", ({ target }) => {
+    const text = target.closest("[data-suggest]")?.dataset.suggest;
+    if (!text) return;
+    $("#chat-input").value = text;
+    send();
+  });
   $("#chat-form").addEventListener("submit", (event) => {
     event.preventDefault();
     send();
