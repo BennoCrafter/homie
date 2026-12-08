@@ -54,7 +54,7 @@ Environment:
                portal was opened with). Inside Docker, "localhost" is the
                container itself, so docker-compose.yml sets host.docker.internal.
   CHAT_URL     `homie chat-server` (default: http://host.docker.internal:8790)
-  VPN_CONTROL_URL  gluetun's control server (default: http://host.docker.internal:8010)
+  VPN_CONTROL_URL  gluetun's control server (default: http://host.docker.internal:8012)
 """
 
 import json
@@ -96,7 +96,7 @@ CHAT_URL = os.environ.get("CHAT_URL", "http://host.docker.internal:8790").rstrip
 MAX_CHAT_BODY_BYTES = 10_500_000  # a pasted image
 VPN_PATH = os.path.join(DATA_DIR, "vpn.json")
 VPN_STATUS_PATH = os.path.join(DATA_DIR, "vpn-status.json")
-VPN_CONTROL_URL = os.environ.get("VPN_CONTROL_URL", "http://host.docker.internal:8010").rstrip("/")
+VPN_CONTROL_URL = os.environ.get("VPN_CONTROL_URL", "http://host.docker.internal:8012").rstrip("/")
 PUBLIC_IP_URL = "https://ipinfo.io/json"
 PUBLIC_IP_CACHE_S = 600
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"

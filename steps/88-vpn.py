@@ -13,7 +13,7 @@ from common import APPS_DIR, DATA_DIR, ok, step, wait_docker, warn  # noqa: E402
 from compose import compose  # noqa: E402
 from report import read_json, write_json  # noqa: E402
 
-CONTROL_PORT = 8010  # gluetun's control server on this Mac's 127.0.0.1; the portal's VPN_CONTROL_URL
+CONTROL_PORT = 8012  # gluetun's control server on this Mac's 127.0.0.1; the portal's VPN_CONTROL_URL
 WIREGUARD_KEY = re.compile(r"^[A-Za-z0-9+/]{43}=$")
 
 COMPOSE = f"""# Written by `homie setup vpn`: Proton VPN (WireGuard, free servers in the Netherlands) via gluetun.
