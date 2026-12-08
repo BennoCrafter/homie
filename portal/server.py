@@ -30,6 +30,11 @@ shows login.html, which sets the password on the first visit (POST /api/auth/set
 logs in afterwards (POST /api/auth/login); POST /api/auth/logout ends the session.
 DATA_DIR/auth.json is never served.
 
+Chat (/admin#chat): GET and POST /api/chat/... go, after the password check, to
+`homie chat-server` on the host (CHAT_URL), which runs Claude Code there. The portal
+adds the secret from DATA_DIR/chat-secret (written by the chat server, never served);
+DATA_DIR/chat/ (conversations, pasted images) is served only with a session.
+
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
 Icons: POST /api/icon?name=<file> stores the body in DATA_DIR/icons/ (served at
@@ -42,6 +47,7 @@ Environment:
   STATUS_HOST  host used to check port-based services (default: the host the
                portal was opened with). Inside Docker, "localhost" is the
                container itself, so docker-compose.yml sets host.docker.internal.
+  CHAT_URL     `homie chat-server` (default: http://host.docker.internal:8790)
 """
 
 import json
@@ -76,8 +82,11 @@ BACKUPS_PATH = os.path.join(DATA_DIR, "backups.json")
 TIMEMACHINE_PATH = os.path.join(DATA_DIR, "timemachine.json")
 AUTH_PATH = os.path.join(DATA_DIR, "auth.json")
 # Files in DATA_DIR never served at /data/, and folders served only with a session
-PRIVATE_DATA = ("auth.json", "auth.json.tmp")
-ADMIN_DATA = ("logs/",)
+PRIVATE_DATA = ("auth.json", "auth.json.tmp", "chat-secret")
+ADMIN_DATA = ("logs/", "chat/")
+CHAT_SECRET_PATH = os.path.join(DATA_DIR, "chat-secret")
+CHAT_URL = os.environ.get("CHAT_URL", "http://host.docker.internal:8790").rstrip("/")
+MAX_CHAT_BODY_BYTES = 10_500_000  # a pasted image
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
 HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
 # Switches the portal stores itself: body {"enabled": bool}
@@ -125,7 +134,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if path in ("/admin", "/admin.html") and not self.logged_in():
             self.path = "/login.html"  # same URL, so reloading after logging in shows /admin
             return super().do_GET()
-        if path == "/api/auth":
+        if path.startswith("/api/chat"):
+            if not self.logged_in():
+                return self.send_json(401, {"error": "log in on /admin first"})
+            self.proxy_chat()
+        elif path == "/api/auth":
             self.send_json(200, {"passwordSet": auth.password_set(AUTH_PATH), "loggedIn": self.logged_in()})
         elif path == "/api/status":
             self.send_status_json()
@@ -154,6 +167,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
             return self.handle_auth(urlsplit(self.path).path)
         if not self.logged_in():
             return self.send_json(401, {"error": "log in on /admin first"})
+        if urlsplit(self.path).path.startswith("/api/chat"):
+            return self.proxy_chat()
         if urlsplit(self.path).path == "/api/config":
             return self.save_config()
         if urlsplit(self.path).path == "/api/icon":
@@ -207,6 +222,30 @@ class PortalHandler(SimpleHTTPRequestHandler):
         else:
             return self.send_json(404, {"error": "unknown endpoint"})
         self.send_json(200, {"loggedIn": True}, {"Set-Cookie": auth.set_cookie(token)})
+
+    def proxy_chat(self):
+        """Forward to `homie chat-server` on the host and pass its answer back."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_CHAT_BODY_BYTES:
+            return self.send_json(413, {"error": "too large"})
+        body = self.rfile.read(length) if self.command == "POST" else None
+        try:
+            with open(CHAT_SECRET_PATH, encoding="utf-8") as file:
+                secret = file.read().strip()
+            request = urllib.request.Request(CHAT_URL + self.path, data=body, method=self.command, headers={
+                "X-Chat-Secret": secret, "Content-Type": self.headers.get("Content-Type", "application/json")})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                status, data = response.status, response.read()
+        except urllib.error.HTTPError as error:
+            status, data = error.code, error.read()
+        except OSError as error:  # no secret yet, connection refused, timeout
+            return self.send_json(502, {"error": f"The chat server on the host is not reachable ({getattr(error, 'reason', error)}). "
+                                                 "It runs with `homie daemon`; see ~/Library/Logs/chat-server.log."})
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def save_config(self):
         """Replace config.json with the posted one; the previous version is kept as config.json.bak."""

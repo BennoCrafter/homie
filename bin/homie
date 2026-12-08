@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import chatserver  # noqa: E402
 import checks  # noqa: E402
 import gitops  # noqa: E402
 import timemachine  # noqa: E402
@@ -55,6 +56,7 @@ Safety
   doctor  [--json]      Check everything, with hints how to fix
   watch                 Health check + Home Assistant alerts (every few minutes)
   daemon                Run all jobs on their schedule (the one LaunchAgent homie installs)
+  chat-server           Claude Code for the portal's chat, on 127.0.0.1:[chat] port (run by the daemon)
 
 Setup
   init                  Create {CONFIG_PATH}, folders and the apps git repo
@@ -365,6 +367,7 @@ def daemon():
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     start("up")
+    start("chat-server")
     next_watch = time.time() + 60
     while True:
         now = time.localtime()
@@ -377,11 +380,13 @@ def daemon():
         if time.time() >= next_watch:
             next_watch = time.time() + schedule["watch_minutes"] * 60
             start("watch")
+            start("chat-server")  # again if it died
         if REQUESTS_DIR.is_dir() and any(REQUESTS_DIR.iterdir()):
             start("process-requests")
-        # After `homie self-update` exit once idle; launchd starts the new version
-        if (STABLE_DIR / "VERSION").read_text().strip() != VERSION and all(p.poll() is not None for p in running.values()):
+        # After `homie self-update` exit once idle (the chat server never is); launchd starts the new version
+        if (STABLE_DIR / "VERSION").read_text().strip() != VERSION and all(p.poll() is not None for job, p in running.items() if job != "chat-server"):
             print(f"homie {VERSION} replaced on disk, restarting", flush=True)
+            running["chat-server"].terminate()
             return
         time.sleep(DAEMON_POLL_S)
 
@@ -496,6 +501,8 @@ services:
       - DATA_DIR=/data
       # /status checks port-based services from inside the container, so reach them via the Docker host
       - STATUS_HOST=host.docker.internal
+      # `homie chat-server` on the Mac's 127.0.0.1, for the chat in /admin
+      - CHAT_URL=http://host.docker.internal:{CONFIG["chat"]["port"]}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -570,6 +577,8 @@ def main(argv):
         watch()
     elif cmd == "daemon":
         daemon()
+    elif cmd == "chat-server":
+        chatserver.serve()
     elif cmd == "process-requests":
         wait_docker(); process_requests()
     elif cmd == "init":

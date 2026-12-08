@@ -26,5 +26,8 @@ backup_max_age_hours = 36     # warn when the newest backup is older
 remote = ""                   # rclone remote:path, e.g. "b2crypt:minibob"
 data = []                     # data/<app> folders to include as well, e.g. ["paperless-ngx/media"]
 
+[chat]                        # `homie chat-server`: Claude Code on this Mac for the chat in the portal's /admin
+port = 8790                   # on 127.0.0.1 only; after changing it run `homie portal install --force && homie up portal`
+
 [git]                         # apps/ is a git repo homie commits to after every change
 remote = ""                   # optional remote to push to (empty = local only)
