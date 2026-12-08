@@ -83,6 +83,7 @@ else:
         file.write(f"WIREGUARD_PRIVATE_KEY={key}\n")
 gitops.commit("VPN: gluetun with Proton")
 
+vpn.write_status()  # the portal's VPN panel appears with it
 if not key:
     warn(f"Paste the key into {env} (WIREGUARD_PRIVATE_KEY=…), then turn the VPN on in the portal: /admin › VPN")
     sys.exit(0)

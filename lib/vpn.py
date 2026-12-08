@@ -88,7 +88,7 @@ def apply():
     if APP not in apps():
         log(APP, "vpn", "failed", output="No VPN set up: run `homie setup vpn` on the server")
         return False
-    routed = [app for app in apps() if app != APP and state["apps"].get(app, {}).get("route")]
+    routed = [app for app in apps() if app not in (APP, "portal") and state["apps"].get(app, {}).get("route")]
     stopped_path = STATE_DIR / "stopped.json"
     # Stopped on purpose, minus what an earlier apply paused (always an app with an override)
     attached = {app for app in apps() if (APPS_DIR / app / OVERRIDE).exists()}
@@ -125,7 +125,7 @@ def apply():
 
 
 def write_status():
-    """vpn-status.json for the portal: is gluetun running, and its traffic since it started."""
+    """vpn-status.json for the portal: is gluetun running, its traffic since it started, and the apps it can route."""
     inspect = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", CONTAINER], capture_output=True, text=True)
     running = inspect.stdout.strip() == "true"
     traffic = None
@@ -133,4 +133,5 @@ def write_status():
         stats = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.NetIO}}", CONTAINER], capture_output=True, text=True)
         received, _, sent = stats.stdout.strip().partition(" / ")
         traffic = {"received": received, "sent": sent} if sent else None
-    write_json(STATUS_PATH, {"checkedAt": int(time.time()), "running": running, "traffic": traffic})
+    others = [app for app in apps() if app not in (APP, "portal")]  # the portal must stay reachable to turn the VPN back on
+    write_json(STATUS_PATH, {"checkedAt": int(time.time()), "running": running, "traffic": traffic, "apps": others})

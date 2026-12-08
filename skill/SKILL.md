@@ -48,10 +48,14 @@ Themes (presets, colors, card style, background, font) are set in `/admin#appear
 - A bad update: find the previous image in `updates-log.jsonl` (`from`), pin that tag in compose.yml, `homie up <app>`.
 - A bad compose change: `git -C ~/srv/apps log -p <app>` and revert it, then `homie up <app>`.
 
+## VPN
+
+`homie setup vpn` (the user runs it: it asks for the Proton WireGuard key) creates `apps/vpn` with gluetun. Which apps go through it is set in `/admin#vpn`, stored in `~/srv/data/portal/vpn.json`; homie then writes `apps/<app>/compose.vpn.yml` (and the ports in `apps/vpn/compose.vpn.yml`), which every `homie` compose call adds. Don't edit those files; change `vpn.json` and drop an empty `~/srv/data/portal/requests/vpn@all` to apply it. Check an app's public IP with `docker exec <container> wget -qO- https://ipinfo.io`.
+
 ## Don't
 
 - Don't run `homie down` without an app name: it stops every app, including the portal.
 - Don't delete anything under `~/srv/data` or `~/srv/backups` without the user's explicit OK.
 - Don't print or commit `.env` contents or `ha_token_file`.
-- Don't run `homie setup timemachine` yourself: it asks questions and needs sudo; give the user the command.
+- Don't run `homie setup timemachine` or `homie setup vpn` yourself: it asks questions and needs sudo; give the user the command.
 - Don't edit LaunchAgents by hand; change `[schedule]` in homie.toml and run `homie setup jobs` (restarts `homie daemon`). Job output is in `~/Library/Logs/<job>.log`.

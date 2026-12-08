@@ -34,6 +34,7 @@ homie portal install && homie up
 | `homie self-update` | `brew upgrade homie` and restart the portal |
 | `homie setup [step]` | setup steps; `homie setup --list` |
 | `homie setup timemachine` | choose the Time Machine disk (never erased) and schedule; asks, so it only runs when named |
+| `homie setup vpn` | Proton VPN (free servers, WireGuard) via gluetun in `apps/vpn`; asks for the key, so it only runs when named. Then `/admin` › VPN turns it on and off and picks the apps that use it |
 | `homie skill install` | agent skill for Claude Code into `~/.claude/skills/homie` |
 
 ## Backups
@@ -52,12 +53,16 @@ homie portal install && homie up
 |---|---|---|
 | up | when the daemon starts (login) | start all apps |
 | chat-server | always (restarted with watch if it died) | Claude Code for the chat in /admin, on `127.0.0.1:[chat] port` |
-| process-requests | within 2 s of a portal button | Update / Restart / Stop / Logs / Check |
+| process-requests | within 2 s of a portal button | Update / Restart / Stop / Logs / Check / VPN changes |
 | backup, offsite | nightly | local backups, then the offsite copy |
 | auto-update | nightly | update apps with *Auto* on in the portal |
 | check | nightly | look for new versions |
 | prune | weekly | remove unused images |
 | watch | every 5 min | health checks, `health.json` and `backups.json` for the portal, Home Assistant alerts, commit hand edits in apps/ |
+
+## VPN
+
+`homie setup vpn` writes `apps/vpn/compose.yml` (`qmcgaw/gluetun:v3`, Proton, WireGuard, `SERVER_COUNTRIES=Netherlands`, `FREE_ONLY=on`, control server on `127.0.0.1:8010`) and `apps/vpn/.env` with `WIREGUARD_PRIVATE_KEY` (from your Proton account: Downloads › WireGuard configuration; see `.env.example`). In `/admin` › VPN you turn the tunnel on and off, see its public IP next to the server's own and the traffic, and tick the apps that go through it. homie gives such an app `apps/<app>/compose.vpn.yml` (`network_mode: container:gluetun`, its ports move to gluetun) and recreates it. While the VPN is off an app either goes direct (the override is dropped) or pauses (it stays stopped, so it never goes online without the tunnel). Check it worked: `docker exec <container> wget -qO- https://ipinfo.io` shows the VPN's address. Limits: a routed app's services share gluetun's network (they reach each other on `localhost`, not by name) and two routed apps can't listen on the same port, so it suits single-container apps.
 
 ## Notifications
 
