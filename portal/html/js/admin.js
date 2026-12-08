@@ -1,8 +1,9 @@
 /**
  * /admin: one section at a time, picked by the URL hash (#apps, #app/<name>, #health, #history,
- * #settings). Apps, health and history come from updates.js; this file adds the routing, the
+ * #chat/<id>, #settings). Apps, health and history come from updates.js; this file adds the routing, the
  * dashboard settings and editing an app's dashboard services from its page (also possible on /?edit).
  */
+import { showChat } from "./chat.js";
 import { fetchConfigText, saveConfig } from "./config.js";
 import { pickIcon } from "./iconpicker.js";
 import { installIconFallback, lucideGlyph, serviceIconHtml } from "./icons.js";
@@ -24,6 +25,7 @@ function route() {
     link.classList.toggle("active", link.dataset.section === (shown === "app" ? "apps" : shown));
   }
   if (shown === "app") renderDetail(decodeURIComponent(app || ""));
+  if (shown === "chat") showChat(app || "");
   if (shown === "settings") fillSettings();
   if (shown === "appearance") showAppearance();
   window.scrollTo(0, 0);

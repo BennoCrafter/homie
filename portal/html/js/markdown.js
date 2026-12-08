@@ -1,0 +1,53 @@
+/**
+ * A small Markdown renderer for chat answers: code blocks, inline code, headings, lists, bold, italic
+ * and http(s) links. Everything is escaped first and only these tags are added, so no HTML from the
+ * text gets through. shortcut: no tables or nested lists; use a real library if answers need them.
+ */
+import { escapeHtml } from "./util.js";
+
+export function markdown(text) {
+  const kept = []; // code, rendered on its own so the other rules don't touch it
+  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+  const restore = (html) => html.replace(/\u0000(\d+)\u0000/g, (_, index) => kept[index]);
+  text = String(text ?? "").replace(/```[^\n]*\n?([\s\S]*?)(?:```|$)/g, (_, code) => `\n${keep(`<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`)}\n`);
+
+  const inline = (line) =>
+    escapeHtml(line.replace(/`([^`\n]+)`/g, (_, code) => keep(`<code>${escapeHtml(code)}</code>`)))
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+  let html = "";
+  let list = null; // "ul" or "ol" while inside one
+  let paragraph = [];
+  const flush = () => {
+    if (paragraph.length) html += `<p>${paragraph.join("<br>")}</p>`;
+    paragraph = [];
+    if (list) html += `</${list}>`;
+    list = null;
+  };
+  for (const line of text.split("\n")) {
+    let match;
+    if ((match = line.match(/^\u0000\d+\u0000$/))) {
+      flush();
+      html += line;
+    } else if ((match = line.match(/^(#{1,6})\s+(.*)/))) {
+      flush();
+      const level = Math.min(match[1].length + 2, 6); // # is a section of an answer, not a page title
+      html += `<h${level}>${inline(match[2])}</h${level}>`;
+    } else if ((match = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)/))) {
+      const kind = /\d/.test(match[1]) ? "ol" : "ul";
+      if (paragraph.length || list !== kind) flush();
+      if (!list) html += `<${kind}>`;
+      list = kind;
+      html += `<li>${inline(match[2])}</li>`;
+    } else if (!line.trim()) {
+      flush();
+    } else {
+      if (list) flush();
+      paragraph.push(inline(line));
+    }
+  }
+  flush();
+  return restore(html);
+}

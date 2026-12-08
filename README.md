@@ -51,6 +51,7 @@ homie portal install && homie up
 | Job | When | Does |
 |---|---|---|
 | up | when the daemon starts (login) | start all apps |
+| chat-server | always (restarted with watch if it died) | Claude Code for the chat in /admin, on `127.0.0.1:[chat] port` |
 | process-requests | within 2 s of a portal button | Update / Restart / Stop / Logs / Check |
 | backup, offsite | nightly | local backups, then the offsite copy |
 | auto-update | nightly | update apps with *Auto* on in the portal |
@@ -64,7 +65,7 @@ With `[notify]` set, homie calls Home Assistant's REST API: failures (update, ba
 
 ## Portal
 
-`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` shows each app with its release notes, live logs, health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
+`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its release notes, live logs, health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
 
 ## Releasing
 
