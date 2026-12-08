@@ -121,6 +121,7 @@ async function post(url, body = {}) {
       headers: { "Content-Type": "application/json", "X-Portal": "1" },
       body: JSON.stringify(body),
     });
+    if (response.status === 401) location.reload(); // session ended: show the login form
     return response.ok ? response.json() : null;
   } catch {
     return null;

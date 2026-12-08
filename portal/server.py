@@ -24,6 +24,12 @@ nightly `homie auto-update`; POST /api/timemachine-register/all with the same bo
 writes timemachine.json (homie shows and watches Time Machine only when registered).
 GET /api/updates returns all of it.
 
+Admin password (auth.py): /admin, every POST to /api/ and /data/logs/ need a session cookie;
+/, /status and the read-only APIs the dashboard uses stay open. Without a session /admin
+shows login.html, which sets the password on the first visit (POST /api/auth/setup) and
+logs in afterwards (POST /api/auth/login); POST /api/auth/logout ends the session.
+DATA_DIR/auth.json is never served.
+
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
 Icons: POST /api/icon?name=<file> stores the body in DATA_DIR/icons/ (served at
@@ -50,7 +56,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+
+import auth
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 HTML_DIR = os.path.join(APP_DIR, "html")
@@ -66,6 +74,10 @@ UPDATES_LOG_SHOWN = 50
 HEALTH_PATH = os.path.join(DATA_DIR, "health.json")
 BACKUPS_PATH = os.path.join(DATA_DIR, "backups.json")
 TIMEMACHINE_PATH = os.path.join(DATA_DIR, "timemachine.json")
+AUTH_PATH = os.path.join(DATA_DIR, "auth.json")
+# Files in DATA_DIR never served at /data/, and folders served only with a session
+PRIVATE_DATA = ("auth.json", "auth.json.tmp")
+ADMIN_DATA = ("logs/",)
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
 HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
 # Switches the portal stores itself: body {"enabled": bool}
@@ -99,9 +111,23 @@ class PortalHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Security-Policy", "sandbox")
         super().end_headers()
 
+    def logged_in(self):
+        return auth.valid(AUTH_PATH, auth.cookie_token(self.headers.get("Cookie")))
+
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/api/status":
+        if path.startswith(DATA_URL_PREFIX):
+            name = data_name(path)
+            if name in PRIVATE_DATA:
+                return self.send_json(404, {"error": "not found"})
+            if name.startswith(ADMIN_DATA) and not self.logged_in():
+                return self.send_json(401, {"error": "log in on /admin first"})
+        if path in ("/admin", "/admin.html") and not self.logged_in():
+            self.path = "/login.html"  # same URL, so reloading after logging in shows /admin
+            return super().do_GET()
+        if path == "/api/auth":
+            self.send_json(200, {"passwordSet": auth.password_set(AUTH_PATH), "loggedIn": self.logged_in()})
+        elif path == "/api/status":
             self.send_status_json()
         elif path == "/api/updates":
             self.send_json(200, {
@@ -124,6 +150,10 @@ class PortalHandler(SimpleHTTPRequestHandler):
         # A custom header forces a CORS preflight (which we never answer), so other sites can't post here.
         if self.headers.get("X-Portal") != "1":
             return self.send_json(403, {"error": "missing X-Portal header"})
+        if urlsplit(self.path).path.startswith("/api/auth/"):
+            return self.handle_auth(urlsplit(self.path).path)
+        if not self.logged_in():
+            return self.send_json(401, {"error": "log in on /admin first"})
         if urlsplit(self.path).path == "/api/config":
             return self.save_config()
         if urlsplit(self.path).path == "/api/icon":
@@ -150,6 +180,33 @@ class PortalHandler(SimpleHTTPRequestHandler):
         auto.add(app) if enabled else auto.discard(app)
         write_json(AUTOUPDATE_PATH, sorted(auto))
         self.send_json(200, {"auto": sorted(auto)})
+
+    def handle_auth(self, path):
+        token = auth.cookie_token(self.headers.get("Cookie"))
+        if path == "/api/auth/logout":
+            auth.logout(AUTH_PATH, token)
+            return self.send_json(200, {"loggedIn": False}, {"Set-Cookie": auth.set_cookie("")})
+        try:
+            password = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")["password"]
+            if not isinstance(password, str):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            return self.send_json(400, {"error": 'body must be {"password": "…"}'})
+        if path == "/api/auth/setup":
+            if len(password) < auth.MIN_LENGTH:
+                return self.send_json(400, {"error": f"use at least {auth.MIN_LENGTH} characters"})
+            token = auth.set_password(AUTH_PATH, password)
+            if not token:
+                return self.send_json(409, {"error": "a password is set already"})
+        elif path == "/api/auth/login":
+            token = auth.login(AUTH_PATH, password, self.client_address[0])
+            if token == "wait":
+                return self.send_json(429, {"error": "too many wrong passwords, try again in a few minutes"})
+            if not token:
+                return self.send_json(401, {"error": "wrong password"})
+        else:
+            return self.send_json(404, {"error": "unknown endpoint"})
+        self.send_json(200, {"loggedIn": True}, {"Set-Cookie": auth.set_cookie(token)})
 
     def save_config(self):
         """Replace config.json with the posted one; the previous version is kept as config.json.bak."""
@@ -221,9 +278,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             status, body = 500, {"error": f"Could not read config.json: {error}"}
         self.send_json(status, body)
 
-    def send_json(self, status, body):
+    def send_json(self, status, body, headers=None):
         data = json.dumps(body, indent=2).encode("utf-8")
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -243,6 +302,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
             finally:
                 self.directory = html_dir
         return super().translate_path(path)
+
+
+def data_name(url_path: str) -> str:
+    """"/data/x/../auth.json" -> "auth.json": the file a /data/ URL ends up at, relative to DATA_DIR."""
+    return os.path.normpath("/" + unquote(url_path[len(DATA_URL_PREFIX):])).lstrip("/")
 
 
 def service_url(service: dict, host: str, protocol: str) -> str:

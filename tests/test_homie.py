@@ -15,6 +15,7 @@ os.environ["HOMIE_ROOT"] = tempfile.mkdtemp()
 sys.path.insert(0, str(ROOT / "lib"))
 sys.path.insert(0, str(ROOT / "portal"))
 
+import auth  # noqa: E402
 import checks  # noqa: E402
 import common  # noqa: E402
 import server  # noqa: E402
@@ -181,6 +182,49 @@ class PortalTest(unittest.TestCase):
         self.assertTrue(server.ICON_NAME.match("my-logo.svg"))
         for bad in ("../x.png", "x.html", ".png", "a/b.png"):
             self.assertFalse(server.ICON_NAME.match(bad))
+
+
+class AuthTest(unittest.TestCase):
+    def setUp(self):
+        self.path = os.path.join(tempfile.mkdtemp(), "auth.json")
+        auth._failures.clear()
+
+    def test_password_hash(self):
+        stored = auth.hash_password("correct horse")
+        self.assertNotIn("correct horse", json.dumps(stored))
+        self.assertTrue(auth.check_password(stored, "correct horse"))
+        self.assertFalse(auth.check_password(stored, "correct horsE"))
+        self.assertNotEqual(auth.hash_password("correct horse")["hash"], stored["hash"])  # salted
+
+    def test_sessions(self):
+        self.assertFalse(auth.password_set(self.path))
+        token = auth.set_password(self.path, "secret123")
+        self.assertTrue(auth.valid(self.path, token))
+        self.assertIsNone(auth.set_password(self.path, "other1234"))  # only once
+        self.assertNotIn(token, Path(self.path).read_text())  # only its hash is stored
+        self.assertEqual(oct(os.stat(self.path).st_mode & 0o777), "0o600")
+        self.assertIsNone(auth.login(self.path, "wrong", "1.2.3.4"))
+        second = auth.login(self.path, "secret123", "1.2.3.4")
+        self.assertTrue(auth.valid(self.path, second))
+        auth.logout(self.path, token)
+        self.assertFalse(auth.valid(self.path, token))
+        self.assertTrue(auth.valid(self.path, second))
+        self.assertFalse(auth.valid(self.path, "") or auth.valid(self.path, "made-up"))
+        with mock.patch.object(auth.time, "time", return_value=auth.time.time() + 31 * 86400):
+            self.assertFalse(auth.valid(self.path, second))
+        self.assertEqual(auth.cookie_token(f"a=b; {auth.COOKIE}={second}"), second)
+
+    def test_rate_limit(self):
+        auth.set_password(self.path, "secret123")
+        for _ in range(auth.MAX_FAILURES):
+            self.assertIsNone(auth.login(self.path, "wrong", "1.2.3.4"))
+        self.assertEqual(auth.login(self.path, "secret123", "1.2.3.4"), "wait")  # even the right one
+        self.assertTrue(auth.login(self.path, "secret123", "5.6.7.8"))  # another client
+
+    def test_private_data_paths(self):
+        self.assertEqual(server.data_name("/data/icons/../auth.json"), "auth.json")
+        self.assertEqual(server.data_name("/data/%2e%2e/data/auth.json"), "data/auth.json")
+        self.assertEqual(server.data_name("/data//logs/web.log"), "logs/web.log")
 
 
 if __name__ == "__main__":

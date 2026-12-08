@@ -50,7 +50,9 @@ Top-level `titleImage` shows an image next to the title (a logo URL, a file in t
 - **Settings**: title, subtitle, logo and status dots of the dashboard, saved as you type. A new setting is one entry in `SETTINGS` in `js/admin.js`.
 - **Edit dashboard** opens `/?edit` to add, edit and reorder services.
 
-The portal has no Docker access and no password (keep it on your LAN or Tailscale). Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
+**Password**: the first visit to `/admin` asks you to set the admin password; afterwards it shows a login form (*Log out* at the bottom of the sidebar). It protects `/admin`, the chat, every `POST` to `/api/` and `/data/logs/`; the dashboard and `/status` stay open. Only a salted PBKDF2 hash and the sessions (a random cookie, valid 30 days) are stored, in `auth.json` in the data folder, which is never served. After 5 wrong passwords a browser waits 5 minutes. Forgot it: delete `~/srv/data/portal/auth.json` on the server and set a new one. The portal is plain http, so still keep it on your LAN or Tailscale.
+
+The portal has no Docker access. Buttons `POST` to `/api/<action>/<app>`, which only drops `requests/<action>@<app>` into the data folder; homie on the host picks it up, does the work and writes back `updates.json`, `updates-log.jsonl`, `health.json` and `logs/<app>.log`. `GET /api/updates` returns all of it. POSTs need an `X-Portal: 1` header so other websites can't trigger them. The main page shows a badge next to *Admin* when updates are waiting or something failed. Grid/list layout is remembered per browser.
 
 ### Icons
 - App logos from [dashboard-icons](https://dashboardicons.com): `"paperless-ngx"`, `"jellyfin"`, `"home-assistant"`, …
@@ -64,6 +66,7 @@ The portal has no Docker access and no password (keep it on your LAN or Tailscal
 No build step: plain HTML, CSS and native ES modules.
 
 ```
+auth.py              admin password: hash, sessions in DATA_DIR/auth.json, login rate limit
 server.py            static file server: html/ at /, DATA_DIR at /data/, /api/status, /api/config, host actions (stdlib only)
 default_config.json  template copied to DATA_DIR/config.json on first start
 html/
@@ -71,6 +74,7 @@ html/
   status.html        /status page
   favicon.svg        tab icon
   admin.html         /admin page
+  login.html         served at /admin without a session
   css/style.css      all styles (theme variables at the top)
   js/
     main.js          entry point: loads config, polls for changes
@@ -81,6 +85,7 @@ html/
     confirm.js       styled confirm/alert dialogs
     serviceform.js   service editor dialog
     portal.js        renders the service list + online check
+    login.js         /admin without a session: set the password or log in (login.html)
     admin.js         /admin entry point: sections by URL hash, dashboard settings, editing an app's services
     updates.js       /admin apps, app page (release notes, live logs), health and history from /api/updates
     status.js        renders /status from /api/status

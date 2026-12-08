@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-page="login">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/login.js"></script>
+</head>
+<body>
+  <!-- Served at /admin without a session (server.py); js/login.js reloads once logged in -->
+  <main class="login">
+    <form class="card" id="login-form">
+      <h1 id="login-title">Admin</h1>
+      <p class="muted" id="login-help"></p>
+      <input type="password" id="login-password" autocomplete="current-password" required aria-label="Password" placeholder="Password">
+      <input type="password" id="login-repeat" autocomplete="new-password" aria-label="Repeat password" placeholder="Repeat password" hidden>
+      <p class="message error" id="login-error" hidden></p>
+      <button class="primary" id="login-submit">Log in</button>
+      <a class="muted" href="./">← Portal</a>
+    </form>
+  </main>
+</body>
+</html>

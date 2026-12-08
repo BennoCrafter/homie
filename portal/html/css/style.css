@@ -2054,3 +2054,35 @@ fieldset.address label {
 #health-services {
   margin-top: 16px;
 }
+
+/* ==========================================================================
+   Login (/admin without a session)
+   ========================================================================== */
+
+main.login {
+  max-width: 360px;
+  padding-top: 18vh;
+}
+
+.login form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login .message {
+  padding: 0;
+  text-align: left;
+}
+
+.login p:empty {
+  display: none;
+}
+
+.login button {
+  justify-content: center;
+}
+
+.side-foot button.logout {
+  justify-content: center;
+}

@@ -197,6 +197,11 @@ document.addEventListener("click", async ({ target }) => {
   if (saved) await loadConfig();
 });
 
+$("#logout").addEventListener("click", async () => {
+  await fetch("api/auth/logout", { method: "POST", headers: { "X-Portal": "1" } }).catch(() => null);
+  location.reload();
+});
+
 $("#edit-dashboard").insertAdjacentHTML("afterbegin", lucideGlyph("pencil"));
 applyCachedTheme({ full: false });
 installIconFallback();
