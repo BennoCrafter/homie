@@ -40,6 +40,8 @@ which apps go through it and what they do while it's off), vpn-status.json from 
 tunnel's state and public IP from gluetun's control server (VPN_CONTROL_URL) and this
 server's own public IP. POST /api/vpn stores vpn.json and requests vpn@all, which makes
 homie apply it; POST /api/vpn-status/all has homie refresh vpn-status.json (traffic).
+GET /api/vpn/status is the open, read-only summary (enabled, connected, tunnel and direct IP,
+routed apps, traffic) for scripts and Home Assistant.
 
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
@@ -160,6 +162,8 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "tunnel": vpn_tunnel(),
                 "direct": public_ip(),
             })
+        elif path == "/api/vpn/status":
+            self.send_json(200, vpn_summary())
         elif path == "/api/auth":
             self.send_json(200, {"passwordSet": auth.password_set(AUTH_PATH), "loggedIn": self.logged_in()})
         elif path == "/api/status":
@@ -462,6 +466,23 @@ def vpn_tunnel() -> dict:
     except Exception as error:  # gluetun stopped or not set up
         return {"error": str(getattr(error, "reason", error))}
     return {"status": status.get("status"), "ip": public.get("public_ip"), "country": public.get("country"), "city": public.get("city")}
+
+
+def vpn_summary() -> dict:
+    """GET /api/vpn/status, open like /api/updates (read-only, for scripts and Home Assistant)."""
+    state = read_json(VPN_PATH, {"enabled": False, "apps": {}})
+    status = read_json(VPN_STATUS_PATH, None)
+    tunnel = vpn_tunnel() if status else {"error": "not set up"}
+    return {
+        "installed": status is not None,
+        "enabled": bool(state.get("enabled")),
+        "connected": bool(state.get("enabled") and tunnel.get("status") == "running" and tunnel.get("ip")),
+        "tunnel": tunnel,
+        "direct": public_ip(),
+        "routed": sorted(app for app, route in state.get("apps", {}).items() if route.get("route")),
+        "paused_when_off": sorted(app for app, route in state.get("apps", {}).items() if route.get("route") and route.get("off") == "pause"),
+        "traffic": (status or {}).get("traffic"),
+    }
 
 
 _public_ip = {"at": 0, "value": None}
