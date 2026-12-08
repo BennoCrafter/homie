@@ -10,6 +10,7 @@ const POLL_BUSY_MS = 2000;
 const POLL_IDLE_MS = 15_000;
 
 let data = null;
+let lastText = "";
 let appliedAt = 0; // server time of the last change sent; busy until homie logged an apply after it
 let pollTimer = null;
 let installed = false;
@@ -36,8 +37,14 @@ async function refresh() {
   try {
     const response = await fetch("api/vpn", { cache: "no-store" });
     if (response.status === 401) return location.reload();
-    data = await response.json();
-    render();
+    const text = await response.text();
+    // re-rendering replaces the selects, which closes one that is open: only when something changed
+    const choosing = $("#vpn").contains(document.activeElement) && document.activeElement.tagName === "SELECT";
+    if (text !== lastText && !choosing) {
+      lastText = text;
+      data = JSON.parse(text);
+      render();
+    }
   } catch (error) {
     $("#vpn").innerHTML = `<p class="message error">Could not load the VPN state: ${escapeHtml(error.message)}</p>`;
   }
@@ -86,7 +93,7 @@ function render() {
           return `<tr data-app="${escapeHtml(app)}">
             <td>${escapeHtml(app)}</td>
             <td><input type="checkbox" class="vpn-route" aria-label="Route ${escapeHtml(app)} through the VPN" ${route.route ? "checked" : ""} ${busy() ? "disabled" : ""}></td>
-            <td><select class="vpn-off" aria-label="${escapeHtml(app)} when the VPN is off" ${route.route && !busy() ? "" : "disabled"}>
+            <td><select class="vpn-off" aria-label="${escapeHtml(app)} when the VPN is off" ${busy() ? "disabled" : ""}>
               <option value="direct" ${route.off !== "pause" ? "selected" : ""}>Go direct</option>
               <option value="pause" ${route.off === "pause" ? "selected" : ""}>Pause the app</option>
             </select></td>
@@ -113,6 +120,7 @@ function install() {
     if (!result) return refresh();
     appliedAt = result.at;
     data.state = { enabled: result.enabled, apps: result.apps };
+    lastText = "";
     render();
     clearTimeout(pollTimer);
     pollTimer = setTimeout(refresh, POLL_BUSY_MS);
