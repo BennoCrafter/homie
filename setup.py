@@ -19,7 +19,7 @@ from common import GRN, OFF, SETUP_DIR, die, ensure_sudo  # noqa: E402
 
 STEPS_DIR = SETUP_DIR / "steps"
 ALL = sorted(STEPS_DIR.glob("[0-9][0-9]-*.py"))
-ONLY_NAMED = ("timemachine", "vpn")  # asks questions: not part of a plain `homie setup`
+ONLY_NAMED = ("timemachine",)  # asks questions: not part of a plain `homie setup`
 
 
 def desc(f):

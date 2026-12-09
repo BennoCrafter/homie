@@ -38,14 +38,6 @@ DATA_DIR/chat/ (conversations, pasted images) is served only with a session.
 Server (/admin#server): GET /api/stats touches DATA_DIR/stats-wanted and returns stats.json, which
 `homie daemon` keeps fresh while it is asked for (lib/stats.py); {"waiting": true} until then.
 
-VPN (/admin#vpn, set up with `homie setup vpn`): GET /api/vpn returns vpn.json (on/off,
-which apps go through it and what they do while it's off), vpn-status.json from homie, the
-tunnel's state and public IP from gluetun's control server (VPN_CONTROL_URL) and this
-server's own public IP. POST /api/vpn stores vpn.json and requests vpn@all, which makes
-homie apply it; POST /api/vpn-status/all has homie refresh vpn-status.json (traffic).
-GET /api/vpn/status is the open, read-only summary (enabled, connected, tunnel and direct IP,
-routed apps, traffic) for scripts and Home Assistant.
-
 POST /api/config replaces config.json (used by /admin), keeping config.json.bak.
 
 Icons: POST /api/icon?name=<file> stores the body in DATA_DIR/icons/ (served at
@@ -59,7 +51,6 @@ Environment:
                portal was opened with). Inside Docker, "localhost" is the
                container itself, so docker-compose.yml sets host.docker.internal.
   CHAT_URL     `homie chat-server` (default: http://host.docker.internal:8790)
-  VPN_CONTROL_URL  gluetun's control server (default: http://host.docker.internal:8012)
 """
 
 import json
@@ -99,16 +90,11 @@ ADMIN_DATA = ("logs/", "chat/", "stats")
 CHAT_SECRET_PATH = os.path.join(DATA_DIR, "chat-secret")
 CHAT_URL = os.environ.get("CHAT_URL", "http://host.docker.internal:8790").rstrip("/")
 MAX_CHAT_BODY_BYTES = 10_500_000  # a pasted image
-VPN_PATH = os.path.join(DATA_DIR, "vpn.json")
-VPN_STATUS_PATH = os.path.join(DATA_DIR, "vpn-status.json")
-VPN_CONTROL_URL = os.environ.get("VPN_CONTROL_URL", "http://host.docker.internal:8012").rstrip("/")
 STATS_PATH = os.path.join(DATA_DIR, "stats.json")
 STATS_WANTED_PATH = os.path.join(DATA_DIR, "stats-wanted")
 STATS_FRESH_S = 30  # older means the daemon isn't writing it
-PUBLIC_IP_URL = "https://ipinfo.io/json"
-PUBLIC_IP_CACHE_S = 600
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
-HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status", "vpn-status")
+HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
 # Switches the portal stores itself: body {"enabled": bool}
 TOGGLES = ("autoupdate", "timemachine-register")
 MAX_CONFIG_BYTES = 1_000_000
@@ -158,16 +144,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             if not self.logged_in():
                 return self.send_json(401, {"error": "log in on /admin first"})
             self.proxy_chat()
-        elif path == "/api/vpn":
-            if not self.logged_in():
-                return self.send_json(401, {"error": "log in on /admin first"})
-            self.send_json(200, {
-                "state": read_json(VPN_PATH, {"enabled": False, "apps": {}}),
-                "status": read_json(VPN_STATUS_PATH, None),  # null: `homie setup vpn` never ran
-                "applied": next((e for e in read_log(UPDATES_LOG_PATH, UPDATES_LOG_SHOWN) if e.get("action") == "vpn"), None),
-                "tunnel": vpn_tunnel(),
-                "direct": public_ip(),
-            })
         elif path == "/api/stats":
             if not self.logged_in():
                 return self.send_json(401, {"error": "log in on /admin first"})
@@ -176,8 +152,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             stats = read_json(STATS_PATH, None)
             fresh = stats and time.time() - stats.get("at", 0) < STATS_FRESH_S
             self.send_json(200, stats if fresh else {"waiting": True})
-        elif path == "/api/vpn/status":
-            self.send_json(200, vpn_summary())
         elif path == "/api/auth":
             self.send_json(200, {"passwordSet": auth.password_set(AUTH_PATH), "loggedIn": self.logged_in()})
         elif path == "/api/status":
@@ -211,8 +185,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
             return self.proxy_chat()
         if urlsplit(self.path).path == "/api/config":
             return self.save_config()
-        if urlsplit(self.path).path == "/api/vpn":
-            return self.save_vpn()
         if urlsplit(self.path).path == "/api/icon":
             return self.save_icon()
         match = re.fullmatch(r"/api/([a-z-]+)/([^/]+)", urlsplit(self.path).path)
@@ -288,23 +260,6 @@ class PortalHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
-
-    def save_vpn(self):
-        """Store vpn.json and have homie apply it: {"enabled": bool, "apps": {app: {"route": bool, "off": "direct"|"pause"}}}."""
-        try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), MAX_CONFIG_BYTES)) or b"{}")
-            routes = body["apps"]
-            if not isinstance(body["enabled"], bool) or not isinstance(routes, dict):
-                raise TypeError
-            state = {"enabled": body["enabled"], "apps": {
-                app: {"route": route["route"] is True, "off": "pause" if route.get("off") == "pause" else "direct"}
-                for app, route in routes.items() if APP_NAME.match(app)}}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return self.send_json(400, {"error": 'body must be {"enabled": bool, "apps": {"<app>": {"route": bool, "off": "direct"|"pause"}}}'})
-        write_json(VPN_PATH, state)
-        os.makedirs(REQUESTS_DIR, exist_ok=True)
-        open(os.path.join(REQUESTS_DIR, "vpn@all"), "w").close()
-        self.send_json(202, {**state, "at": int(time.time())})
 
     def save_config(self):
         """Replace config.json with the posted one; the previous version is kept as config.json.bak."""
@@ -470,48 +425,6 @@ def fetch_favicon(page_url: str):
         if data and (content_type.startswith("image/") or url.endswith(".ico")):
             return data, content_type if content_type.startswith("image/") else "image/x-icon"
     return None
-
-
-def vpn_tunnel() -> dict:
-    """gluetun's view: {"status": "running"|"stopped", "ip", "country", "city"}, or {"error"} when it doesn't answer."""
-    try:
-        status = json.loads(fetch(f"{VPN_CONTROL_URL}/v1/vpn/status", 10_000)[0])
-        public = json.loads(fetch(f"{VPN_CONTROL_URL}/v1/publicip/ip", 10_000)[0])
-    except Exception as error:  # gluetun stopped or not set up
-        return {"error": str(getattr(error, "reason", error))}
-    return {"status": status.get("status"), "ip": public.get("public_ip"), "country": public.get("country"), "city": public.get("city")}
-
-
-def vpn_summary() -> dict:
-    """GET /api/vpn/status, open like /api/updates (read-only, for scripts and Home Assistant)."""
-    state = read_json(VPN_PATH, {"enabled": False, "apps": {}})
-    status = read_json(VPN_STATUS_PATH, None)
-    tunnel = vpn_tunnel() if status else {"error": "not set up"}
-    return {
-        "installed": status is not None,
-        "enabled": bool(state.get("enabled")),
-        "connected": bool(state.get("enabled") and tunnel.get("status") == "running" and tunnel.get("ip")),
-        "tunnel": tunnel,
-        "direct": public_ip(),
-        "routed": sorted(app for app, route in state.get("apps", {}).items() if route.get("route")),
-        "paused_when_off": sorted(app for app, route in state.get("apps", {}).items() if route.get("route") and route.get("off") == "pause"),
-        "traffic": (status or {}).get("traffic"),
-    }
-
-
-_public_ip = {"at": 0, "value": None}
-
-
-def public_ip() -> dict:
-    """This server's own public IP and country (the portal's traffic doesn't use the VPN), cached a while."""
-    if time.time() - _public_ip["at"] > PUBLIC_IP_CACHE_S:
-        try:
-            info = json.loads(fetch(PUBLIC_IP_URL, 10_000)[0])
-            _public_ip["value"] = {"ip": info.get("ip"), "country": info.get("country"), "city": info.get("city")}
-        except Exception as error:
-            _public_ip["value"] = {"error": str(getattr(error, "reason", error))}
-        _public_ip["at"] = time.time()
-    return _public_ip["value"]
 
 
 def service_index(value: str) -> int:

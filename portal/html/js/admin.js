@@ -1,6 +1,6 @@
 /**
  * /admin: one section at a time, picked by the URL hash (#apps, #app/<name>, #health, #history,
- * #chat/<id>, #vpn, #server, #settings). Apps, health and history come from updates.js; this file adds the routing, the
+ * #chat/<id>, #server, #settings). Apps, health and history come from updates.js; this file adds the routing, the
  * dashboard settings and editing an app's dashboard services from its page (also possible on /?edit).
  */
 import { showChat } from "./chat.js";
@@ -12,7 +12,6 @@ import { installThemeEditor } from "./themeeditor.js";
 import { installUpdates, renderDetail, setServices } from "./updates.js";
 import { editService } from "./serviceform.js";
 import { showStats } from "./stats.js";
-import { showVpn } from "./vpn.js";
 import { $, escapeHtml } from "./util.js";
 
 const RELOAD_INTERVAL_MS = 15_000;
@@ -28,7 +27,6 @@ function route() {
   }
   if (shown === "app") renderDetail(decodeURIComponent(app || ""));
   if (shown === "chat") showChat(app || "");
-  if (shown === "vpn") showVpn();
   if (shown === "server") showStats();
   if (shown === "settings") fillSettings();
   if (shown === "appearance") showAppearance();

@@ -15,7 +15,7 @@ const POLL_IDLE_MS = 5000;
 // The input field a tool step shows in its one-line summary
 const TOOL_SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "url", "description", "prompt"];
 const TOOL_GLYPHS = { Bash: "terminal", Read: "file-text", Write: "file-plus", Edit: "pencil", MultiEdit: "pencil", Grep: "search", Glob: "folder-search", WebFetch: "globe", WebSearch: "globe", Task: "bot", TodoWrite: "list-checks" };
-const SUGGESTIONS = ["Are all apps healthy?", "How much disk space is left?", "Show the last errors in the Jellyfin log", "Is the VPN connected?"];
+const SUGGESTIONS = ["Are all apps healthy?", "How much disk space is left?", "Show the last errors in the Jellyfin log", "Which apps have updates?"];
 
 let chatId = ""; // conversation shown
 let seen = 0; // entries of it already rendered
