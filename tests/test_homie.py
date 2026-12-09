@@ -19,6 +19,7 @@ import auth  # noqa: E402
 import checks  # noqa: E402
 import common  # noqa: E402
 import server  # noqa: E402
+import stats  # noqa: E402
 import timemachine  # noqa: E402
 import vpn  # noqa: E402
 
@@ -233,6 +234,28 @@ class VpnTest(unittest.TestCase):
         self.assertFalse((apps_dir / "dl" / vpn.OVERRIDE).exists() or (apps_dir / "vpn" / vpn.OVERRIDE).exists())
         self.assertEqual(calls, [("vpn", "up", "-d"), ("dl", "up", "-d")])
         self.assertEqual(vpn.read_json(vpn.STATE_DIR / "stopped.json", []), [])
+
+
+class StatsTest(unittest.TestCase):
+    def test_net_bytes_sums_link_rows_of_en_interfaces(self):
+        netstat = """Name  Mtu   Network     Address            Ipkts Ierrs  Ibytes Opkts Oerrs  Obytes Coll
+lo0   16384 <Link#1>                       10     0    999    10     0    999    0
+en0   1500  <Link#11>   aa:bb:cc:dd:ee:ff  5      0    100    5      0    40     0
+en0   1500  192.168.1   192.168.1.2        5      -    100    5      -    40     -
+en1   1500  <Link#12>   aa:bb:cc:dd:ee:00  1      0    20     1      0    2      0
+"""
+        with mock.patch("subprocess.run", return_value=mock.Mock(stdout=netstat)):
+            self.assertEqual(stats.net_bytes(), (120, 42))
+
+    def test_refresh_only_while_wanted(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.multiple(stats, WANTED_PATH=Path(folder) / "stats-wanted", STATS_PATH=Path(folder) / "stats.json"), \
+                mock.patch.object(stats, "host_stats", return_value={"cpu": 5}):
+            stats.refresh()
+            self.assertFalse(stats.STATS_PATH.exists())
+            stats.WANTED_PATH.touch()
+            stats.refresh()
+            self.assertEqual(json.loads(stats.STATS_PATH.read_text())["cpu"], 5)
 
 
 class AuthTest(unittest.TestCase):

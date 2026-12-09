@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import chatserver  # noqa: E402
 import checks  # noqa: E402
 import gitops  # noqa: E402
+import stats  # noqa: E402
 import timemachine  # noqa: E402
 import vpn  # noqa: E402
 from common import (  # noqa: E402
@@ -391,6 +392,10 @@ def daemon():
             start("chat-server")  # again if it died
         if REQUESTS_DIR.is_dir() and any(REQUESTS_DIR.iterdir()):
             start("process-requests")
+        try:
+            stats.refresh()
+        except Exception as error:  # a broken stats sample must not stop the daemon
+            print(f"stats: {error}", flush=True)
         # After `homie self-update` exit once idle (the chat server never is); launchd starts the new version
         if (STABLE_DIR / "VERSION").read_text().strip() != VERSION and all(p.poll() is not None for job, p in running.items() if job != "chat-server"):
             print(f"homie {VERSION} replaced on disk, restarting", flush=True)

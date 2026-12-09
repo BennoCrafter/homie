@@ -35,6 +35,9 @@ Chat (/admin#chat): GET and POST /api/chat/... go, after the password check, to
 adds the secret from DATA_DIR/chat-secret (written by the chat server, never served);
 DATA_DIR/chat/ (conversations, pasted images) is served only with a session.
 
+Server (/admin#server): GET /api/stats touches DATA_DIR/stats-wanted and returns stats.json, which
+`homie daemon` keeps fresh while it is asked for (lib/stats.py); {"waiting": true} until then.
+
 VPN (/admin#vpn, set up with `homie setup vpn`): GET /api/vpn returns vpn.json (on/off,
 which apps go through it and what they do while it's off), vpn-status.json from homie, the
 tunnel's state and public IP from gluetun's control server (VPN_CONTROL_URL) and this
@@ -92,13 +95,16 @@ TIMEMACHINE_PATH = os.path.join(DATA_DIR, "timemachine.json")
 AUTH_PATH = os.path.join(DATA_DIR, "auth.json")
 # Files in DATA_DIR never served at /data/, and folders served only with a session
 PRIVATE_DATA = ("auth.json", "auth.json.tmp", "chat-secret")
-ADMIN_DATA = ("logs/", "chat/")
+ADMIN_DATA = ("logs/", "chat/", "stats")
 CHAT_SECRET_PATH = os.path.join(DATA_DIR, "chat-secret")
 CHAT_URL = os.environ.get("CHAT_URL", "http://host.docker.internal:8790").rstrip("/")
 MAX_CHAT_BODY_BYTES = 10_500_000  # a pasted image
 VPN_PATH = os.path.join(DATA_DIR, "vpn.json")
 VPN_STATUS_PATH = os.path.join(DATA_DIR, "vpn-status.json")
 VPN_CONTROL_URL = os.environ.get("VPN_CONTROL_URL", "http://host.docker.internal:8012").rstrip("/")
+STATS_PATH = os.path.join(DATA_DIR, "stats.json")
+STATS_WANTED_PATH = os.path.join(DATA_DIR, "stats-wanted")
+STATS_FRESH_S = 30  # older means the daemon isn't writing it
 PUBLIC_IP_URL = "https://ipinfo.io/json"
 PUBLIC_IP_CACHE_S = 600
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
@@ -162,6 +168,14 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 "tunnel": vpn_tunnel(),
                 "direct": public_ip(),
             })
+        elif path == "/api/stats":
+            if not self.logged_in():
+                return self.send_json(401, {"error": "log in on /admin first"})
+            open(STATS_WANTED_PATH, "a").close()
+            os.utime(STATS_WANTED_PATH)
+            stats = read_json(STATS_PATH, None)
+            fresh = stats and time.time() - stats.get("at", 0) < STATS_FRESH_S
+            self.send_json(200, stats if fresh else {"waiting": True})
         elif path == "/api/vpn/status":
             self.send_json(200, vpn_summary())
         elif path == "/api/auth":

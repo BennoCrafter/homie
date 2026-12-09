@@ -1345,11 +1345,18 @@ button .glyph {
     margin-bottom: 0;
   }
 
+  /* every section in reach: the links wrap instead of scrolling sideways out of view */
   .side-nav {
     order: 3;
     flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
     width: 100%;
-    overflow-x: auto;
+  }
+
+  .side-nav a {
+    padding: 8px 12px;
+    border: 1px solid var(--line);
   }
 
   .side-foot {
@@ -2578,7 +2585,7 @@ main.login {
 
 @media (max-width: 760px) {
   .chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr); /* plain 1fr grows to the widest code line */
     height: auto;
   }
 
@@ -2594,6 +2601,47 @@ main.login {
 
   .chat-pane {
     height: 78vh;
+  }
+}
+
+/* ==========================================================================
+   Admin › Server
+   ========================================================================== */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.stat {
+  margin: 0;
+}
+
+.stat-value {
+  font-size: clamp(1.25rem, 5vw, 1.75rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat progress {
+  width: 100%;
+  margin: 8px 0 4px;
+  accent-color: var(--accent);
+}
+
+.stat progress.high {
+  accent-color: var(--down);
+}
+
+.stat .muted {
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 560px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 }
 
