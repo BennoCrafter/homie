@@ -130,7 +130,7 @@ def source_commits(name, revisions, limit=50):
 
 
 def check_app(name):
-    """Fields for updates.json: version, latest, updateAvailable, running, checkedAt, and for the detail page
+    """Fields for updates.json: version, latest, updateAvailable, running, containers, checkedAt, and for the detail page
     port (published by the main service), source (repo URL), releases (GitHub release notes back to the
     installed one) or commits (new upstream commits) and recentCommits (the installed ones)."""
     app_services = services(name)
@@ -157,7 +157,9 @@ def check_app(name):
                       commits=source_commits(name, "HEAD..@{u}"), recentCommits=source_commits(name, "HEAD", RECENT_COMMITS))
         if behind not in ("", "0"):
             result.update(latest=source_commit(name, "@{u}"), updateAvailable=True)
-    states = [c.get("State") for c in containers(name)]
+    result["containers"] = [{"service": c.get("Service"), "state": c.get("State"), "health": c.get("Health") or None}
+                            for c in containers(name)]
+    states = [c["state"] for c in result["containers"]]
     result["running"] = bool(states) and all(state == "running" for state in states)
     return result
 

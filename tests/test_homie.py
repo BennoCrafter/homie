@@ -89,9 +89,12 @@ class VersionTest(unittest.TestCase):
         with mock.patch.object(checks, "services", return_value=services), \
              mock.patch.object(checks, "local_image", side_effect=local.get), \
              mock.patch.object(checks, "remote_image", side_effect=remote.get), \
-             mock.patch.object(checks, "containers", return_value=[{"State": "running"}]):
+             mock.patch.object(checks, "containers", return_value=[{"Service": "web", "State": "running", "Health": ""},
+                                                                   {"Service": "db", "State": "restarting", "Health": ""}]):
             result = checks.check_app("x")
-        self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, True))
+        self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, False))
+        self.assertEqual(result["containers"], [{"service": "web", "state": "running", "health": None},
+                                                {"service": "db", "state": "restarting", "health": None}])
         self.assertEqual((result["source"], result["releases"]), ("https://example.com/app", []))  # not GitHub: no notes
         self.assertEqual(result["port"], 8080)
 
