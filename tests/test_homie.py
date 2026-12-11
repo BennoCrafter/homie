@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "portal"))
 import auth  # noqa: E402
 import checks  # noqa: E402
 import common  # noqa: E402
+import compose  # noqa: E402
 import server  # noqa: E402
 import stats  # noqa: E402
 import timemachine  # noqa: E402
@@ -61,12 +62,15 @@ class RequestsTest(unittest.TestCase):
     def test_only_known_actions_and_apps(self):
         requests = Path(homie.REQUESTS_DIR)
         requests.mkdir(parents=True, exist_ok=True)
-        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie", "watch@all", "timemachine@all", "offsite@all", "format@all"):
+        for name in ("update@web", "rm@web", "logs@other", "check@all", "web", "self-update@homie", "watch@all", "timemachine@all", "offsite@all", "format@all",
+                     "restart@web+db", "logs@web+nope", "split@web+db", "split@web"):
             (requests / name).touch()
         handled = []
-        with mock.patch.object(homie, "apps", return_value=["web"]), mock.patch.object(homie, "handle", lambda a, t: handled.append((a, t))):
+        with mock.patch.object(homie, "apps", return_value=["web"]), mock.patch.object(homie, "all_units", return_value={"web", "web/db"}), \
+             mock.patch.object(homie, "handle", lambda a, t: handled.append((a, t))):
             homie.process_requests()
-        self.assertEqual(sorted(handled), [("check", "all"), ("offsite", "all"), ("self-update", "homie"), ("timemachine", "all"), ("update", "web"), ("update", "web"), ("watch", "all")])
+        self.assertEqual(sorted(handled), [("check", "all"), ("offsite", "all"), ("restart", "web/db"), ("self-update", "homie"), ("split", "web/db"),
+                                           ("timemachine", "all"), ("update", "web"), ("update", "web"), ("watch", "all")])
         self.assertEqual(list(requests.iterdir()), [])
 
 
@@ -86,17 +90,72 @@ class VersionTest(unittest.TestCase):
         services = {"db": {"image": "postgres:18"}, "web": {"image": "app:latest", "ports": [{"target": 80, "published": "8080"}]}}
         local = {"postgres:18": ("18.1", ["sha256:a"]), "app:latest": ("1.0", ["sha256:b"])}
         remote = {"postgres:18": ("18.1", "sha256:a", None), "app:latest": ("1.1", "sha256:c", "https://example.com/app")}
-        with mock.patch.object(checks, "services", return_value=services), \
+        with mock.patch.object(checks, "config", return_value={"services": services}), \
              mock.patch.object(checks, "local_image", side_effect=local.get), \
              mock.patch.object(checks, "remote_image", side_effect=remote.get), \
              mock.patch.object(checks, "containers", return_value=[{"Service": "web", "State": "running", "Health": ""},
                                                                    {"Service": "db", "State": "restarting", "Health": ""}]):
-            result = checks.check_app("x")
+            result = checks.check_app("x")["x"]
         self.assertEqual((result["version"], result["latest"], result["updateAvailable"], result["running"]), ("1.0", "1.1", True, False))
-        self.assertEqual(result["containers"], [{"service": "web", "state": "running", "health": None},
-                                                {"service": "db", "state": "restarting", "health": None}])
-        self.assertEqual((result["source"], result["releases"]), ("https://example.com/app", []))  # not GitHub: no notes
+        self.assertEqual(result["containers"], [{"service": "db", "state": "restarting", "health": None},
+                                                {"service": "web", "state": "running", "health": None}])
+        self.assertEqual(result["source"], "https://example.com/app")
+        self.assertEqual([(i["service"], i["version"], i["updateAvailable"], i["releases"]) for i in result["services"]],
+                         [("db", "18.1", False, []), ("web", "1.0", True, [])])  # not GitHub: no notes
         self.assertEqual(result["port"], 8080)
+
+    def test_split_units_and_git_builds(self):
+        services = {"vpn": {"image": "vpn:1", "ports": [{"published": "9696"}]},
+                    "indexer": {"image": "idx:1", "network_mode": "service:vpn"},
+                    "bridge": {"build": {"context": "https://github.com/o/bridge.git#main"}}}
+        resolved = {"services": services, "x-homie": {"split": ["bridge", "indexer", "gone"]}}
+        self.assertEqual(compose.units("m", resolved), {"m": ["vpn"], "m/indexer": ["indexer"], "m/bridge": ["bridge"]})
+        self.assertEqual(compose.units("m", {"services": services, "x-homie": {"split": list(services)}}), {f"m/{s}": [s] for s in services})
+        self.assertEqual(compose.units("m", {"services": services}), {"m": list(services)})
+        self.assertEqual(checks.git_build(services["bridge"]["build"]), ("https://github.com/o/bridge.git", "main"))
+        self.assertEqual(checks.git_build("https://github.com/o/r#v2:sub"), ("https://github.com/o/r", "v2"))
+        self.assertIsNone(checks.git_build({"context": "/Users/x/srv/apps/m"}))
+        homie.write_json(checks.BUILDS_PATH, {"m/bridge": "a" * 40})
+        with mock.patch.object(checks, "config", return_value=resolved), \
+             mock.patch.object(checks, "local_image", return_value=("1", ["sha256:a"])), \
+             mock.patch.object(checks, "remote_image", return_value=("1", "sha256:a", None)), \
+             mock.patch.object(checks, "remote_head", return_value="b" * 40), \
+             mock.patch.object(checks, "github_commits", return_value=[{"sha": "bbbbbbb", "at": 1, "subject": "new"}]) as commits, \
+             mock.patch.object(checks, "containers", return_value=[{"Service": s, "State": "running"} for s in services]):
+            result = checks.check_app("m")
+        self.assertEqual(list(result), ["m", "m/indexer", "m/bridge"])
+        bridge = result["m/bridge"]
+        self.assertEqual((bridge["version"], bridge["latest"], bridge["updateAvailable"], bridge["source"]), ("aaaaaaa", "bbbbbbb", True, "https://github.com/o/bridge"))
+        self.assertEqual(bridge["services"][0]["commits"][0]["subject"], "new")
+        self.assertIn(mock.call("o/bridge", f"compare/{'a' * 40}...{'b' * 40}"), commits.call_args_list)
+        self.assertEqual(([c["service"] for c in result["m"]["containers"]], result["m"]["updateAvailable"]), (["vpn"], False))
+
+    def test_set_split_keeps_the_rest_of_the_file(self):
+        apps_dir = Path(tempfile.mkdtemp())
+        (apps_dir / "m").mkdir()
+        original = "# my stack\nservices:\n  a:\n    image: x  # pinned\n"
+        (apps_dir / "m" / "compose.yml").write_text(original)
+        with mock.patch.object(compose, "APPS_DIR", apps_dir):
+            compose.set_split("m", ["a", "b"])
+            self.assertEqual((apps_dir / "m" / "compose.yml").read_text().splitlines()[1], "x-homie: {split: [a, b]}   # services with their own card in the portal")
+            (apps_dir / "m" / "compose.yml").write_text(original.replace("services:", "x-homie:\n  split:\n    - a\n\nservices:"))
+            compose.set_split("m", ["b"])
+            self.assertIn("x-homie: {split: [b]}", (apps_dir / "m" / "compose.yml").read_text())
+            self.assertNotIn("    - a", (apps_dir / "m" / "compose.yml").read_text())
+            compose.set_split("m", [])
+            self.assertEqual((apps_dir / "m" / "compose.yml").read_text(), original.replace("services:", "\nservices:"))
+
+    def test_link_entries_by_name_then_unshared_port(self):
+        services = {"vpn": {"ports": [{"published": "8013"}, {"published": "9696"}]}, "prowlarr": {"network_mode": "service:vpn"},
+                    "web": {"ports": [{"published": "8080"}]}}
+        portal = {"services": [{"name": "Prowlarr", "app": "m", "port": 9696}, {"name": "VPN status", "app": "m", "port": 8013},
+                               {"name": "Site", "app": "m", "port": 8080}, {"name": "Other", "app": "o", "port": 8080}]}
+        homie.write_json(homie.PORTAL_DATA / "config.json", portal)
+        with mock.patch.object(homie, "config", return_value={"services": services, "x-homie": {"split": ["prowlarr", "web"]}}):
+            homie.link_entries("m")
+            linked = homie.read_json(homie.PORTAL_DATA / "config.json", {})["services"]
+            self.assertEqual([e.get("service") for e in linked], ["prowlarr", None, "web", None])
+            self.assertEqual([homie.display_name(u) for u in ("m/prowlarr", "m/web", "m")], ["Prowlarr", "Site", "VPN status"])
 
     def test_github_repo(self):
         self.assertEqual(checks.github_repo("https://github.com/paperless-ngx/paperless-ngx"), "paperless-ngx/paperless-ngx")
@@ -120,16 +179,18 @@ class VersionTest(unittest.TestCase):
         git(apps_dir, "clone", "-q", str(origin), "web")
         git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two")
         with mock.patch.object(checks, "APPS_DIR", apps_dir), \
+             mock.patch.object(checks, "config", return_value={"services": {"web": {"build": "."}}}), \
              mock.patch.object(checks, "services", return_value={"web": {"build": "."}}), \
-             mock.patch.object(checks, "containers", return_value=[{"State": "running"}]):
-            result = checks.check_app("web")
+             mock.patch.object(checks, "unit_services", return_value=[]), \
+             mock.patch.object(checks, "containers", return_value=[{"Service": "web", "State": "running"}]):
+            result = checks.check_app("web")["web"]["services"][0]
             self.assertTrue(result["updateAvailable"])
             self.assertEqual([c["subject"] for c in result["commits"]], ["two"])
             self.assertEqual([c["subject"] for c in result["recentCommits"]], ["one"])
             self.assertNotEqual(result["version"], result["latest"])
             self.assertEqual(checks.pull_source("web")[0], True)
             self.assertEqual(checks.installed_version("web"), result["latest"])
-            self.assertFalse(checks.check_app("web")["updateAvailable"])
+            self.assertFalse(checks.check_app("web")["web"]["updateAvailable"])
             self.assertEqual(checks.pull_source("other"), (True, ""))  # not a clone: nothing to pull
 
 

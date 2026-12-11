@@ -21,7 +21,7 @@ from common import (  # noqa: E402
     APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
     VERSION, ok, wait_docker as docker_up,
 )
-from compose import apps, compose, containers, file_args  # noqa: E402
+from compose import apps, compose, config, containers, file_args, parse_unit, set_split, unit_file, unit_services, units  # noqa: E402
 from report import (  # noqa: E402
     AUTO_PATH, BACKUPS_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
     locked, log, notify, read_json, set_status, write_json,
@@ -42,6 +42,8 @@ Apps
   restart [app]         Restart one app, or all
   logs    <app>         Follow logs
   new     <app> [port]  Create apps/<app>/compose.yml, data/<app>/ and a portal entry
+  split   <app> [service..|--off]  Give services their own card in the portal (x-homie: in compose.yml)
+  Wherever an app goes, <app>/<service> names one of its services: homie update media-stack/prowlarr
 
 Updates
   check   [app]         Look for newer images (no pull) and new homie releases
@@ -77,16 +79,17 @@ def wait_docker():
 CHECK_WORKERS = 4
 # Backups page: run one kind now, or just rewrite backups.json (live Time Machine progress)
 BACKUP_ACTIONS = ("backup", "offsite", "timemachine", "backup-status")
-REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", *BACKUP_ACTIONS)
+REQUEST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "split", "unsplit", *BACKUP_ACTIONS)
 
 
 def for_each(target, action, *args):
     good = True
-    for app in [target] if target else apps():
-        done, output = compose(app, *args, capture=True)
-        log(app, action, "ok" if done else "failed", output="" if done else output)
+    for unit in [target] if target else apps():
+        app, service = parse_unit(unit)
+        done, output = compose(app, *args, *([service] if service else []), capture=True)
+        log(unit, action, "ok" if done else "failed", output="" if done else output)
         if not done:
-            print(f"!! {app} failed", file=sys.stderr)
+            print(f"!! {unit} failed", file=sys.stderr)
             good = False
     return good
 
@@ -99,32 +102,71 @@ def is_newer(version, than):
         return False
 
 
-def require_app(name):
+def require_app(unit):
+    """Exit unless `unit` is an app or <app>/<service> of one."""
+    name, service = parse_unit(unit)
     if name not in apps():
         sys.exit(f"Unknown app {name!r}. Apps: {', '.join(apps()) or 'none'}")
+    known = config(name).get("services", {})
+    if service and service not in known:
+        sys.exit(f"{name} has no service {service!r}. Services: {', '.join(known) or 'none'}")
+
+
+def all_units(name):
+    """Every unit of an app as the portal shows it, plus <app>/<service> of each service (for logs and split)."""
+    resolved = config(name)
+    return {name, *units(name, resolved), *(f"{name}/{s}" for s in resolved.get("services", {}))}
+
+
+def display_name(unit):
+    """What the portal calls a unit: its one visible dashboard entry, else the unit itself."""
+    name, service = parse_unit(unit)
+    entries = [e for e in read_json(PORTAL_DATA / "config.json", {}).get("services", []) if e.get("app") == name and not e.get("hidden")]
+    split = units(name, config(name)).keys() - {name}
+    mine = [e for e in entries if (e.get("service") == service if service else f"{name}/{e.get('service')}" not in split)]
+    return mine[0]["name"] if len(mine) == 1 and mine[0].get("name") else unit
 
 
 # ---- Updates ----
 
 
-def update(name):
-    """Pull and recreate one app, recording the result for the portal. An app that is its own git
-    clone is pulled with git and rebuilt from that source."""
-    before = checks.installed_version(name)
-    set_status(name, state="running", at=int(time.time()))
+def update(unit):
+    """Pull and recreate one unit (an app, or the services of one card), recording the result for the portal.
+    An app that is its own git clone is pulled with git and rebuilt from that source; a service built from a
+    git URL is rebuilt and the commit it was built from recorded."""
+    name, _ = parse_unit(unit)
+    members = unit_services(unit)
+    before = checks.installed_version(unit)
+    set_status(unit, state="running", at=int(time.time()))
     good, output = checks.pull_source(name)
     if good:
-        good, more = compose(name, "pull", capture=True)
+        good, more = compose(name, "pull", *members, capture=True)
         output += more
     if good:
-        good, more = compose(name, "up", "-d", "--build", "--remove-orphans", capture=True)
+        good, more = compose(name, "up", "-d", "--build", *([] if members else ["--remove-orphans"]), *members, capture=True)
         output += more
-    set_status(name, state="ok" if good else "failed", at=int(time.time()), **(checks.check_app(name) if good else {}))
-    after = checks.installed_version(name) if good else None
-    log(name, "update", "ok" if good else "failed", **{"from": before, "to": after}, output="" if good else output)
+    if good:
+        record_builds(name, members)
+        for each, result in checks.check_app(name, read_json(STATUS_PATH, {})).items():
+            set_status(each, **result)
+    set_status(unit, state="ok" if good else "failed", at=int(time.time()))
+    after = checks.installed_version(unit) if good else None
+    log(unit, "update", "ok" if good else "failed", **{"from": before, "to": after}, output="" if good else output)
     if not good:
-        notify(f"Update of {name} failed", output.strip().splitlines()[-1] if output.strip() else "see /admin", push=True)
+        notify(f"Update of {display_name(unit)} failed", output.strip().splitlines()[-1] if output.strip() else "see /admin", push=True)
     return good
+
+
+def record_builds(name, members):
+    """Remember which commit each service built from a git URL was just built from (`members`: [] for all)."""
+    built = {}
+    for service, spec in config(name).get("services", {}).items():
+        if (not members or service in members) and (git := checks.git_build(spec.get("build"))):
+            if head := checks.remote_head(*git):
+                built[f"{name}/{service}"] = head
+    if built:
+        with locked():
+            write_json(checks.BUILDS_PATH, {**read_json(checks.BUILDS_PATH, {}), **built})
 
 
 def login(registry, user):
@@ -136,24 +178,27 @@ def login(registry, user):
 
 
 def check(target=""):
+    """Look for updates of every unit of one app (`target`, may be <app>/<service>) or of all apps."""
+    target = parse_unit(target)[0] if target else ""
     names = [target] if target else apps()
     before = read_json(STATUS_PATH, {})
     newly = []
 
     def check_one(name):
-        result = checks.check_app(name)
-        set_status(name, **result)  # right away, so the portal shows each app as it's done
-        return name, result
+        results = checks.check_app(name, before)
+        for unit, result in results.items():
+            set_status(unit, **result)  # right away, so the portal shows each app as it's done
+        return results
 
     # Each check mostly waits on registries and GitHub, so run a few at once
     with ThreadPoolExecutor(CHECK_WORKERS) as pool:
-        results = list(pool.map(check_one, names))
-    for name, result in results:
-        print(f"{name:<24} {result['version'] or '?':<16} {'→ ' + (result['latest'] or 'newer image') if result['updateAvailable'] else 'up to date'}")
-        if result["updateAvailable"] and not before.get(name, {}).get("updateAvailable"):
-            newly.append(name)
+        results = {unit: result for batch in pool.map(check_one, names) for unit, result in batch.items()}
+    for unit, result in results.items():
+        print(f"{unit:<24} {result['version'] or '?':<16} {'→ ' + (result['latest'] or 'newer image') if result['updateAvailable'] else 'up to date'}")
+        if result["updateAvailable"] and not before.get(unit, {}).get("updateAvailable"):
+            newly.append(display_name(unit))
+    drop_gone(results, target)
     if not target:
-        drop_gone_apps()
         latest = checks.latest_homie()
         if latest:
             write_json(STATE_DIR / "latest.json", {"version": latest, "at": int(time.time())})
@@ -164,19 +209,20 @@ def check(target=""):
         notify("Updates available", ", ".join(newly))
 
 
-def drop_gone_apps():
-    """Apps whose folder was removed drop out of the portal."""
+def drop_gone(checked, target=""):
+    """Units no longer there (app folder removed, services split or joined again) drop out of the portal."""
     with locked():
         status = read_json(STATUS_PATH, {})
-        for gone in set(status) - set(apps()):
+        for gone in [u for u in status if u not in checked and (not target or parse_unit(u)[0] == target)]:
             status.pop(gone)
         write_json(STATUS_PATH, status)
 
 
 def auto_update():
     wanted = read_json(AUTO_PATH, [])
-    for name in sorted(set(apps()) & set(wanted if isinstance(wanted, list) else [])):
-        update(name)
+    shown = {unit for name in apps() for unit in units(name)}
+    for unit in sorted(shown & set(wanted if isinstance(wanted, list) else [])):
+        update(unit)
 
 
 def self_update():
@@ -196,23 +242,29 @@ def self_update():
 
 def process_requests():
     """Handle requests/<action>@<app> files until none are left (more may arrive while we work)."""
-    known = set(apps())
+    known = {unit for name in apps() for unit in all_units(name)}
     while REQUESTS_DIR.is_dir() and (files := sorted(REQUESTS_DIR.glob("*"))):
         for file in files:
             file.unlink(missing_ok=True)
             # Request files come from the LAN-facing portal: only known actions and app names are used
             action, _, target = file.name.rpartition("@")
             action = action or "update"  # bare app name: request from an older portal
+            target = target.replace("+", "/")  # <app>+<service>: a single service
             allowed = target in known or (action, target) in (("check", "all"), ("self-update", "homie"), ("watch", "all"), *((a, "all") for a in BACKUP_ACTIONS))
-            if action not in REQUEST_ACTIONS or not allowed:
+            if action not in REQUEST_ACTIONS or not allowed or (action in ("split", "unsplit") and "/" not in target):
                 print(f"!! ignoring request {file.name!r}", file=sys.stderr)
                 continue
             handle(action, target)
 
 
 def handle(action, app):
+    """`app` is a unit: an app or <app>/<service>."""
+    name, service = parse_unit(app)
     if action == "update":
         update(app)
+    elif action in ("split", "unsplit"):
+        current = [u.split("/", 1)[1] for u in units(name) if "/" in u]
+        split(name, [*current, service] if action == "split" else [s for s in current if s != service])
     elif action == "check":
         check("" if app == "all" else app)
     elif action == "self-update":
@@ -238,17 +290,19 @@ def handle(action, app):
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         started = int(time.time())
         result = subprocess.run(
-            ["docker", "compose", *file_args(app), "logs", "--tail", "300", "--no-color", "--timestamps"],
-            cwd=APPS_DIR / app, capture_output=True, text=True,
-            env={**os.environ, "DATA": str(DATA_DIR / app)},
+            ["docker", "compose", *file_args(name), "logs", "--tail", "300", "--no-color", "--timestamps", *unit_services(app)],
+            cwd=APPS_DIR / name, capture_output=True, text=True,
+            env={**os.environ, "DATA": str(DATA_DIR / name)},
         )
-        (LOGS_DIR / f"{app}.log").write_text(f"{started}\n{result.stdout}{result.stderr}")
+        (LOGS_DIR / f"{unit_file(app)}.log").write_text(f"{started}\n{result.stdout}{result.stderr}")
     else:  # restart, stop, start
+        members = unit_services(app)
         args = {"restart": ["restart"], "stop": ["stop"], "start": ["up", "-d"]}[action]
-        good, output = compose(app, *args, capture=True)
-        # watch doesn't alert about apps stopped on purpose
+        good, output = compose(name, *args, *members, capture=True)
+        # watch doesn't alert about apps (or single services: "app/svc") stopped on purpose
+        stopped_now = {f"{name}/{s}" for s in members} if members else {name}
         stopped = set(read_json(STATE_DIR / "stopped.json", []))
-        stopped = stopped | {app} if action == "stop" and good else stopped - {app}
+        stopped = stopped | stopped_now if action == "stop" and good else stopped - stopped_now
         write_json(STATE_DIR / "stopped.json", sorted(stopped))
         set_status(app, running=action != "stop")
         log(app, action, "ok" if good else "failed", output="" if good else output)
@@ -482,6 +536,52 @@ def new_app(name, port):
     print(f"Edit it, then: homie up {name}")
 
 
+def split(name, wanted):
+    """Give these services their own card in the portal (none: one card again), link the app's dashboard
+    entries to them, commit the compose change and refresh the app's units in updates.json."""
+    known = list(config(name).get("services", {}))
+    if unknown := [s for s in wanted if s not in known]:
+        sys.exit(f"{name} has no service {', '.join(unknown)}. Services: {', '.join(known)}")
+    wanted = [s for s in known if s in wanted]
+    set_split(name, wanted)
+    if wanted:
+        link_entries(name)
+    gitops.commit(f"{name}: own card for {', '.join(wanted)}" if wanted else f"{name}: one card again")
+    log(name, "split", "ok", to=", ".join(wanted) or None)
+    check(name)
+
+
+def link_entries(name):
+    """Dashboard entries of the app that name no service get one: the service with their name, else the one
+    service publishing their port. Not a service others share the network of (network_mode: service:x):
+    its ports serve them too, so the entry stays unlinked until picked in the portal."""
+    path = PORTAL_DATA / "config.json"
+    portal = read_json(path, None)
+    if portal is None:
+        return
+    specs = config(name).get("services", {})
+    shared = {spec.get("network_mode", "").removeprefix("service:") for spec in specs.values()}
+    by_port = {}
+    for service, spec in specs.items():
+        if service in shared:
+            continue
+        for port in spec.get("ports") or []:
+            by_port.setdefault(str(port.get("published")), []).append(service)
+    plain = lambda text: re.sub(r"[^a-z0-9]", "", str(text).lower())
+    by_name = {plain(service): service for service in specs}
+    linked = []
+    for entry in portal.get("services", []):
+        if entry.get("app") != name or entry.get("service"):
+            continue
+        ports = by_port.get(str(entry.get("port")), [])
+        if service := by_name.get(plain(entry.get("name"))) or (ports[0] if len(ports) == 1 else None):
+            entry["service"] = service
+            linked.append(f"{entry.get('name')} -> {service}")
+    if linked:
+        write_json(path, portal)
+        ok("Linked dashboard entries: " + ", ".join(linked))
+
+
 def portal_install(force):
     compose_path = APPS_DIR / "portal" / "compose.yml"
     if compose_path.exists() and not force:
@@ -548,7 +648,13 @@ def main(argv):
     elif cmd == "logs":
         if not arg:
             sys.exit(USAGE)
-        require_app(arg); wait_docker(); compose(arg, "logs", "-f", "--tail", "100")
+        require_app(arg); wait_docker()
+        compose(parse_unit(arg)[0], "logs", "-f", "--tail", "100", *unit_services(arg))
+    elif cmd == "split":
+        if not arg:
+            sys.exit(USAGE)
+        require_app(arg); wait_docker()
+        split(arg, [] if "--off" in argv else argv[2:])
     elif cmd == "check":
         if arg:
             require_app(arg)
@@ -557,7 +663,9 @@ def main(argv):
         if arg:
             require_app(arg)
         wait_docker()
-        return 0 if all([update(app) for app in ([arg] if arg else apps())]) else 1
+        # an app name updates each of its cards; <app>/<service> just that one
+        targets = [arg] if "/" in arg else list(units(arg)) if arg else [u for app in apps() for u in units(app)]
+        return 0 if all([update(unit) for unit in targets]) else 1
     elif cmd == "login":
         if len(argv) < 3:
             sys.exit(USAGE)

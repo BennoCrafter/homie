@@ -65,7 +65,70 @@ def containers(name):
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
+def config(name):
+    """The resolved compose file: {services: {name: {image, ports, build, …}}, "x-homie": {…}, …}."""
+    out = query(name, "config", "--format", "json")
+    return json.loads(out) if out else {}
+
+
 def services(name):
     """{service: {image, ports, build, …}} from the resolved compose file."""
-    out = query(name, "config", "--format", "json")
-    return json.loads(out).get("services", {}) if out else {}
+    return config(name).get("services", {})
+
+
+# ---- Units: what the portal shows as one card ----
+# An app is one unit, unless its compose file splits services off with `x-homie: {split: [svc, …]}`:
+# each of those becomes unit "<app>/<svc>", and the services left over stay unit "<app>".
+
+
+def split_of(resolved):
+    """Services the compose file gives their own card, in compose order."""
+    wanted = (resolved.get("x-homie") or {}).get("split") or []
+    return [s for s in resolved.get("services", {}) if s in wanted]
+
+
+def units(name, resolved=None):
+    """{unit: [its services]}; "<app>" first, left out once every service is split off."""
+    resolved = config(name) if resolved is None else resolved
+    split = split_of(resolved)
+    rest = [s for s in resolved.get("services", {}) if s not in split]
+    own = {f"{name}/{s}": [s] for s in split}
+    return {name: rest, **own} if rest or not split else own
+
+
+def parse_unit(unit):
+    """"app/svc" -> ("app", "svc"); "app" -> ("app", None)."""
+    app, _, service = unit.partition("/")
+    return app, service or None
+
+
+def unit_services(unit):
+    """Services an action on this unit names; [] means the whole app (compose's default)."""
+    app, service = parse_unit(unit)
+    if service:
+        return [service]
+    resolved = config(app)
+    return units(app, resolved).get(app, []) if split_of(resolved) else []
+
+
+def unit_file(unit):
+    """File-safe form of a unit, for requests/ and logs/: "app/svc" -> "app+svc"."""
+    return unit.replace("/", "+")
+
+
+def set_split(name, wanted):
+    """Rewrite the compose file's top-level `x-homie:` block to split off `wanted` (none: remove it).
+    Edits text, so the file's comments and layout stay."""
+    path = compose_file(name)
+    lines = path.read_text().splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.startswith("x-homie:")), None)
+    if start is not None:
+        end = start + 1
+        while end < len(lines) and lines[end].startswith((" ", "\t")):
+            end += 1
+        del lines[start:end]
+    if wanted:
+        block = f"x-homie: {{split: [{', '.join(wanted)}]}}   # services with their own card in the portal\n"
+        at = start if start is not None else next((i for i, line in enumerate(lines) if line.startswith("services:")), 0)
+        lines.insert(at, block)
+    path.write_text("".join(lines))

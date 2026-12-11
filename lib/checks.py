@@ -1,4 +1,5 @@
 """Version checks (installed vs registry, without pulling) and the health checks behind doctor/watch."""
+import calendar
 import json
 import os
 import re
@@ -10,7 +11,7 @@ import urllib.request
 
 import timemachine
 from common import AGENT_PREFIX, APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, SRV_ROOT, VERSION, docker_ready
-from compose import apps, containers, services
+from compose import apps, config, containers, parse_unit, services, unit_services, units
 from report import STATE_DIR, TIMEMACHINE_PATH, read_json
 
 RELEASES_URL = "https://api.github.com/repos/BennoCrafter/homie/releases/latest"
@@ -20,6 +21,8 @@ RELEASES_KEPT = 10
 NOTES_KEPT = 4000  # characters of one release's notes
 RECENT_COMMITS = 15
 DAEMON = f"{AGENT_PREFIX}daemon"
+# "app/service" -> commit homie last built a git-URL service from (the image itself doesn't say)
+BUILDS_PATH = STATE_DIR / "builds.json"
 
 
 def docker_json(*args):
@@ -67,11 +70,19 @@ def published_port(spec):
     return None
 
 
-def installed_version(name):
-    """Version of the app's main image as pulled right now; for an app built from its own git clone, its commit."""
+def installed_version(unit):
+    """Version of the unit's main service as installed right now: image version, or the commit it was built from."""
+    name, _ = parse_unit(unit)
     app_services = services(name)
-    image = app_services.get(primary_service(app_services), {}).get("image")
-    return source_commit(name) or (local_image(image)[0] if image else None)
+    members = unit_services(unit) or list(app_services)
+    primary = primary_service({s: app_services[s] for s in members if s in app_services})
+    spec = app_services.get(primary, {})
+    if git_build(spec.get("build")):
+        built = read_json(BUILDS_PATH, {}).get(f"{name}/{primary}")
+        return built[:7] if built else None
+    if spec.get("build"):
+        return source_commit(name)
+    return local_image(spec["image"])[0] if spec.get("image") else None
 
 
 # An app folder that is a git clone of its own is built from that source: its version is a commit.
@@ -122,6 +133,34 @@ def github_releases(repo, installed):
     return kept[:5]  # installed version not among them (e.g. a "latest" tag): just the newest few
 
 
+def git_build(build):
+    """(repo URL, ref) of a compose build whose context is a git URL ("https://github.com/o/r.git#main:dir"), else None."""
+    context = build.get("context", "") if isinstance(build, dict) else build or ""
+    url, _, ref = context.partition("#")
+    if not (github_repo(url) or (url.startswith(("https://", "git@", "git://")) and url.endswith(".git"))):
+        return None
+    return url, ref.split(":")[0] or "HEAD"
+
+
+def remote_head(url, ref):
+    """Commit the ref points at upstream right now (git ls-remote), else None."""
+    result = subprocess.run(["git", "ls-remote", url, ref], capture_output=True, text=True, timeout=30)
+    return result.stdout.split()[0] if result.returncode == 0 and result.stdout.strip() else None
+
+
+def github_commits(repo, path):
+    """[{sha, at, subject}] newest first from GitHub's commits or compare API; [] if it can't be reached."""
+    try:
+        request = urllib.request.Request(f"https://api.github.com/repos/{repo}/{path}", headers={"User-Agent": "homie"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = json.load(response)
+    except Exception:
+        return []
+    rows = body.get("commits", [])[::-1] if isinstance(body, dict) else body  # compare lists oldest first
+    return [{"sha": c["sha"][:7], "at": calendar.timegm(time.strptime(c["commit"]["committer"]["date"], "%Y-%m-%dT%H:%M:%SZ")),
+             "subject": c["commit"]["message"].split("\n", 1)[0]} for c in rows]
+
+
 def source_commits(name, revisions, limit=50):
     """[{sha, at, subject}] of `git log revisions` in an app's own clone."""
     out = source_git(name, "log", "-n", str(limit), "--format=%h%x1f%ct%x1f%s", revisions).stdout
@@ -129,39 +168,86 @@ def source_commits(name, revisions, limit=50):
     return [{"sha": sha, "at": int(at), "subject": subject} for sha, at, subject in rows]
 
 
-def check_app(name):
-    """Fields for updates.json: version, latest, updateAvailable, running, containers, checkedAt, and for the detail page
-    port (published by the main service), source (repo URL), releases (GitHub release notes back to the
-    installed one) or commits (new upstream commits) and recentCommits (the installed ones)."""
-    app_services = services(name)
-    primary = primary_service(app_services)
-    result = {"version": None, "latest": None, "updateAvailable": False, "checkedAt": int(time.time()),
-              "port": published_port(app_services.get(primary, {})), "source": None, "releases": [], "commits": []}
-    for service, spec in app_services.items():
-        image = spec.get("image")
-        if not image or spec.get("build"):  # built here, nothing to compare against
-            continue
-        version, local_digests = local_image(image)
-        latest, remote_digest, source = remote_image(image)
-        newer = bool(remote_digest and local_digests and remote_digest not in local_digests)
-        result["updateAvailable"] |= newer
-        if service == primary:
-            result.update(version=version, latest=latest if newer else None, source=source)
-            if repo := github_repo(source):
-                result["releases"] = github_releases(repo, version)
-    if commit := source_commit(name):  # built from its clone: newer when its upstream has commits it lacks
-        source_git(name, "fetch", "-q")
-        behind = source_git(name, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
-        remote = source_git(name, "remote", "get-url", "origin").stdout.strip()
-        result.update(version=commit, source=f"https://github.com/{github_repo(remote)}" if github_repo(remote) else remote or None,
-                      commits=source_commits(name, "HEAD..@{u}"), recentCommits=source_commits(name, "HEAD", RECENT_COMMITS))
-        if behind not in ("", "0"):
-            result.update(latest=source_commit(name, "@{u}"), updateAvailable=True)
-    result["containers"] = [{"service": c.get("Service"), "state": c.get("State"), "health": c.get("Health") or None}
-                            for c in containers(name)]
-    states = [c["state"] for c in result["containers"]]
-    result["running"] = bool(states) and all(state == "running" for state in states)
-    return result
+def image_info(image, previous):
+    """A service run from a registry image: installed version vs what its tag points at now, and release notes."""
+    version, local_digests = local_image(image)
+    latest, remote_digest, source = remote_image(image)
+    newer = bool(remote_digest and local_digests and remote_digest not in local_digests)
+    info = {"version": version, "latest": latest if newer else None, "updateAvailable": newer, "source": source}
+    # GitHub allows 60 API calls an hour without a token: ask again only when something changed
+    same = all(previous.get(key) == info[key] for key in info) and previous.get("releases")
+    repo = github_repo(source)
+    return {**info, "releases": previous["releases"] if same else github_releases(repo, version) if repo else []}
+
+
+def clone_info(name):
+    """Services built from the app folder's own git clone: newer when its upstream has commits it lacks. None if no clone."""
+    commit = source_commit(name)
+    if not commit:
+        return None
+    source_git(name, "fetch", "-q")
+    behind = source_git(name, "rev-list", "--count", "HEAD..@{u}").stdout.strip()
+    remote = source_git(name, "remote", "get-url", "origin").stdout.strip()
+    newer = behind not in ("", "0")
+    return {"version": commit, "latest": source_commit(name, "@{u}") if newer else None, "updateAvailable": newer,
+            "source": f"https://github.com/{github_repo(remote)}" if github_repo(remote) else remote or None,
+            "commits": source_commits(name, "HEAD..@{u}"), "recentCommits": source_commits(name, "HEAD", RECENT_COMMITS)}
+
+
+def git_build_info(key, url, ref, previous):
+    """A service built from a git URL: the commit homie last built it from (builds.json) vs the ref's head now."""
+    head = remote_head(url, ref)
+    built = read_json(BUILDS_PATH, {}).get(key)
+    repo = github_repo(url)
+    newer = bool(head and built and head != built)
+    info = {"version": built[:7] if built else None, "latest": head[:7] if newer else None, "updateAvailable": newer,
+            "source": f"https://github.com/{repo}" if repo else url}
+    if not repo:
+        return info
+    if newer:
+        info["commits"] = github_commits(repo, f"compare/{built}...{head}")
+    same = previous.get("version") == info["version"] and previous.get("recentCommits")
+    ref_query = "" if ref == "HEAD" else f"&sha={ref}"
+    info["recentCommits"] = previous["recentCommits"] if same else github_commits(repo, f"commits?per_page={RECENT_COMMITS}{ref_query}")
+    return info
+
+
+def service_info(name, service, spec, clone, previous):
+    """Version facts of one service, whichever way it is installed; Nones when nothing tells."""
+    empty = {"version": None, "latest": None, "updateAvailable": False, "source": None}
+    if git := git_build(spec.get("build")):
+        return git_build_info(f"{name}/{service}", *git, previous)
+    if spec.get("build"):  # built from the app folder: only its own clone has a version
+        return clone or empty
+    return image_info(spec["image"], previous) if spec.get("image") else empty
+
+
+def check_app(name, before=None):
+    """{unit: fields for updates.json}. Per unit: version, latest, updateAvailable, source and port of its main service
+    (the first publishing a port), running, containers, checkedAt, and services: per service version, latest,
+    updateAvailable, source, releases (GitHub release notes back to the installed one) or commits (new upstream
+    commits) and recentCommits (the installed ones). `before`: the previous updates.json, to reuse release notes."""
+    resolved = config(name)
+    app_services = resolved.get("services", {})
+    previous = {s["service"]: s for unit, row in (before or {}).items() if parse_unit(unit)[0] == name
+                for s in row.get("services", [])}
+    clone = clone_info(name)
+    infos = {service: {"service": service, **service_info(name, service, spec, clone, previous.get(service, {}))}
+             for service, spec in app_services.items()}
+    running = {c.get("Service"): c for c in containers(name)}
+    results = {}
+    for unit, members in units(name, resolved).items():
+        primary = primary_service({s: app_services[s] for s in members})
+        main = infos.get(primary, {})
+        found = [{"service": s, "state": running[s].get("State"), "health": running[s].get("Health") or None} for s in members if s in running]
+        results[unit] = {
+            "version": main.get("version"), "latest": main.get("latest"), "source": main.get("source"),
+            "updateAvailable": any(infos[s]["updateAvailable"] for s in members),
+            "port": published_port(app_services.get(primary, {})), "checkedAt": int(time.time()),
+            "services": [infos[s] for s in members], "containers": found,
+            "running": bool(found) and all(c["state"] == "running" for c in found),
+        }
+    return results
 
 
 def latest_homie():
@@ -197,6 +283,8 @@ def health_checks():
         for app in apps():
             states = containers(app)
             bad = [c.get("Service", "?") for c in states if c.get("State") != "running" or c.get("Health") == "unhealthy"]
+            # a stop from the portal records the app, or "app/svc" for each service it stopped
+            bad = [svc for svc in bad if f"{app}/{svc}" not in stopped_on_purpose]
             if states and not bad:
                 up += 1
             elif app in stopped_on_purpose:
