@@ -48,6 +48,10 @@ Themes (presets, colors, card style, background, font) are set in `/admin#appear
 - A bad update: find the previous image in `updates-log.jsonl` (`from`), pin that tag in compose.yml, `homie up <app>`.
 - A bad compose change: `git -C ~/srv/apps log -p <app>` and revert it, then `homie up <app>`.
 
+## Stacks: one card or several
+
+An app with several services shows as one card in /admin. `homie split <app> <service>..` gives services their own card (it writes `x-homie: {split: [..]}` at the top of compose.yml, links dashboard entries to them via their `service` field and commits); `homie split <app> --off` joins them again. `<app>/<service>` works wherever an app goes (`homie update|logs|restart media-stack/prowlarr`); `homie update <app>` updates all of an app's cards.
+
 ## Don't
 
 - Don't run `homie down` without an app name: it stops every app, including the portal.
