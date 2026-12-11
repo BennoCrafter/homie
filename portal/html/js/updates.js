@@ -55,7 +55,7 @@ export function installUpdates() {
     const button = target.closest("[data-action]");
     if (!button) return;
     const { action, app } = button.dataset;
-    const question = CONFIRMS[action]?.(serviceOf(app)?.name || app);
+    const question = CONFIRMS[action]?.(appName(app));
     if (question && !(await ask(question))) return;
     await request(action, app);
   });
@@ -179,14 +179,21 @@ function renderBadges() {
 
 // ---- Apps ----
 
-/** The dashboard service linked to an app, for its icon and name. */
+/** The dashboard service of an app, for its icon and name; none for a stack with several visible services. */
 function serviceOf(app) {
-  return services.find((service) => service.app === app);
+  const linked = services.filter((service) => service.app === app && !service.hidden);
+  return linked.length === 1 ? linked[0] : undefined;
+}
+
+function appName(app) {
+  return serviceOf(app)?.name || app;
 }
 
 function appIcon(name) {
   const service = serviceOf(name);
-  return service ? serviceIconHtml(service, service.index) : serviceIconHtml({ name, icon: "lucide:box" });
+  if (service) return serviceIconHtml(service, service.index);
+  const stack = services.some((s) => s.app === name && !s.hidden);
+  return serviceIconHtml({ name, icon: stack ? "lucide:layers" : "lucide:box" });
 }
 
 /** One-line state of an app: [text, tone] with tone ok, update, busy or bad. */
@@ -196,7 +203,10 @@ function appState(name, app) {
   const checkAt = pending.get(`check@${name}`) ?? pending.get("check@all");
   if (checkAt && !(app.checkedAt >= checkAt)) return ["Checking…", "busy"];
   if (app.state === "failed") return [`Update failed ${timeAgo(app.at)}`, "bad"];
-  if (app.running === false) return ["Stopped", "bad"];
+  if (app.running === false) {
+    const down = app.containers?.filter((c) => c.state !== "running").length;
+    return [down && down < app.containers.length ? `${down} of ${app.containers.length} stopped` : "Stopped", "bad"];
+  }
   if (app.updateAvailable) {
     const count = app.commits?.length;
     return [count ? `${count} new ${count === 1 ? "commit" : "commits"}` : `${app.latest || "New version"} available`, "update"];
@@ -218,12 +228,11 @@ function renderApps() {
 
 function appCardHtml(name, app) {
   const [label, tone] = appState(name, app);
-  const service = serviceOf(name);
   return `
     <a class="app-card tone-${tone}" href="#app/${encodeURIComponent(name)}">
       <div class="icon">${appIcon(name)}</div>
       <div class="app-card-text">
-        <div class="service-name">${escapeHtml(service?.name || name)}</div>
+        <div class="service-name">${escapeHtml(appName(name))}</div>
         <div class="muted mono">${escapeHtml(app.version || "unknown version")}</div>
       </div>
       <span class="pill tone-${tone}">${escapeHtml(label)}</span>
@@ -255,7 +264,7 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
     <div class="detail-head">
       <div class="icon icon-large">${appIcon(name)}</div>
       <div class="titles">
-        <h1>${escapeHtml(linked[0]?.name || name)}</h1>
+        <h1>${escapeHtml(appName(name))}</h1>
         <p class="muted"><span class="mono">${escapeHtml(name)}</span>${app.source ? ` · <a href="${escapeHtml(safeUrl(app.source))}" target="_blank" rel="noopener">source</a>` : ""}</p>
       </div>
       <span class="pill tone-${tone}">${escapeHtml(label)}</span>
@@ -313,6 +322,8 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       </div>
     </div>
 
+    ${containersHtml(app)}
+
     <div class="card">
       <h2>${app.updateAvailable ? "What's new" : app.recentCommits?.length ? "Recent commits" : "Release notes"}</h2>
       ${changesHtml(app)}
@@ -332,6 +343,24 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       ${historyListHtml(state.log.filter((entry) => entry.app === name))}
     </div>`;
   if (switched || logs == null) followLogs(name); // also when the page first rendered before the data came in
+}
+
+function containersHtml(app) {
+  if (!app.containers?.length) return "";
+  return `
+    <div class="card">
+      <h2>Containers</h2>
+      <ul class="linked">${app.containers
+        .map((c) => {
+          const ok = c.state === "running" && c.health !== "unhealthy";
+          return `
+        <li>
+          <span class="linked-text mono">${escapeHtml(c.service)}</span>
+          <span class="pill tone-${ok ? "ok" : "bad"}">${escapeHtml(c.health ? `${c.state}, ${c.health}` : c.state)}</span>
+        </li>`;
+        })
+        .join("")}</ul>
+    </div>`;
 }
 
 function changesHtml(app) {
@@ -564,7 +593,7 @@ function appBackupsHtml({ apps, schedule, maxAgeHours, dir, keepDays }) {
     return `
       <li>
         <span class="icon">${appIcon(row.app)}</span>
-        <span class="linked-text"><a href="#app/${encodeURIComponent(row.app)}">${escapeHtml(serviceOf(row.app)?.name || row.app)}</a>
+        <span class="linked-text"><a href="#app/${encodeURIComponent(row.app)}">${escapeHtml(appName(row.app))}</a>
           <span class="muted">${row.files} ${row.files === 1 ? "file" : "files"} · ${fileSize(row.bytes)}</span></span>
         <span class="pill tone-${stale ? "bad" : "ok"}">${row.at ? timeAgo(row.at) : "never"}</span>
       </li>`;
@@ -631,7 +660,7 @@ function renderHistory() {
   const filter = $("#history-filter");
   const selected = filter.value;
   const apps = [...new Set(state.log.map((entry) => entry.app))].sort();
-  filter.innerHTML = `<option value="">All apps</option>` + apps.map((app) => `<option value="${escapeHtml(app)}">${escapeHtml(app === "all" ? "Whole server" : serviceOf(app)?.name || app)}</option>`).join("");
+  filter.innerHTML = `<option value="">All apps</option>` + apps.map((app) => `<option value="${escapeHtml(app)}">${escapeHtml(app === "all" ? "Whole server" : appName(app))}</option>`).join("");
   filter.value = apps.includes(selected) ? selected : "";
   const today = state.log.filter((entry) => sameDay(entry.at, Date.now() / 1000)).length;
   $("#history-today").textContent = today ? `${today} today` : "";
@@ -701,7 +730,7 @@ const ACTION_WORDS = {
 };
 
 function historyLabel({ app, action, state: result }) {
-  const name = state.status[app] ? `<a href="#app/${encodeURIComponent(app)}">${escapeHtml(serviceOf(app)?.name || app)}</a>` : `<strong>${escapeHtml(app)}</strong>`;
+  const name = state.status[app] ? `<a href="#app/${encodeURIComponent(app)}">${escapeHtml(appName(app))}</a>` : `<strong>${escapeHtml(app)}</strong>`;
   if (action === "check") return app === "all" ? "Checked all apps for updates" : `Checked ${name} for updates`;
   if (action === "self-update") return `${result === "failed" ? "Update of" : "Updated"} <strong>homie</strong>`;
   if (action === "prune") return "Removed unused images";
