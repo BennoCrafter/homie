@@ -28,6 +28,7 @@ homie portal install && homie up
 | `homie new <app> [port]` | new app from a template, with a portal entry and a git commit |
 | `homie check` | newer images on the registry (compares digests, no pull) and new homie releases |
 | `homie update [app]` | pull and recreate |
+| `homie split <app> [service..]` | give services of a stack their own card in the portal (`x-homie: {split: [..]}` in its compose.yml; `--off` for one card); anywhere an app goes, `<app>/<service>` names one service, e.g. `homie update media-stack/prowlarr` |
 | `homie login <registry> <user>` | `docker login` for private images, e.g. `ghcr.io` with a token that can read packages (stdin or prompt) |
 | `homie backup`, `homie offsite` | run `backup.sh` scripts; rclone backups, `.env` files and chosen data to `[offsite] remote` |
 | `homie doctor` | every health check, with a hint how to fix what fails (`--json`) |
@@ -65,7 +66,7 @@ With `[notify]` set, homie calls Home Assistant's REST API: failures (update, ba
 
 ## Portal
 
-`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its release notes, live logs, health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
+`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its containers, versions and release notes per service, live logs (all or one container), health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
 
 ## Releasing
 

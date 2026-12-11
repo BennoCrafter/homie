@@ -35,6 +35,7 @@ Use *Edit dashboard* in `/admin` (opens `/?edit`: drag tiles to reorder, the oth
 | `newTab`   | `true` to open in a new tab |
 | `hidden`   | `true` to hide without deleting |
 | `app`      | Folder name of the app in `~/srv/apps` (e.g. `"paperless-ngx"`); links the service to its updates on `/admin` |
+| `service`  | Optional compose service of that app the entry opens (e.g. `"prowlarr"`); a service split off with `homie split` takes its name and icon from it |
 
 Top-level `titleImage` shows an image next to the title (a logo URL, a file in the data folder like `"data/logo.png"`, or any value an `icon` accepts — see below). `titleImageSize` sets its height: a number in pixels (`40`) or any CSS length (`"3rem"`); default 2.5rem. Top-level `statusCheck: false` hides the green/red reachability dot.
 

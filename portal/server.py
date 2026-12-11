@@ -13,13 +13,14 @@ hard refresh. Standard library only.
 same as JSON, /api/status?i=<n> just the n-th visible service. The checks run
 here on the server, not in the browser.
 
-Host actions: the portal has no Docker access. POST /api/<action>/<app> (update,
-restart, stop, start, logs, check, self-update, watch, and for the Backups page backup,
-offsite, timemachine, backup-status) drops DATA_DIR/requests/<action>@<app>,
-which `homie process-requests` on the host picks up. homie writes the results:
-updates.json (state and versions per app), updates-log.jsonl (history),
-health.json (checks from `homie watch`), backups.json and logs/<app>.log. POST
-/api/autoupdate/<app> with {"enabled": bool} edits autoupdate.json, read by the
+Host actions: the portal has no Docker access. POST /api/<action>/<unit> (update,
+restart, stop, start, logs, check, split, unsplit, self-update, watch, and for the Backups
+page backup, offsite, timemachine, backup-status) drops DATA_DIR/requests/<action>@<unit>,
+which `homie process-requests` on the host picks up. A unit is an app or <app>+<service>
+(one service of it). homie writes the results: updates.json (state and versions per unit),
+updates-log.jsonl (history), health.json (checks from `homie watch`), backups.json and
+logs/<unit>.log. POST /api/autoupdate/<unit> with {"enabled": bool} edits autoupdate.json
+(units there as <app>/<service>), read by the
 nightly `homie auto-update`; POST /api/timemachine-register/all with the same body
 writes timemachine.json (homie shows and watches Time Machine only when registered).
 GET /api/updates returns all of it.
@@ -94,12 +95,12 @@ STATS_PATH = os.path.join(DATA_DIR, "stats.json")
 STATS_WANTED_PATH = os.path.join(DATA_DIR, "stats-wanted")
 STATS_FRESH_S = 30  # older means the daemon isn't writing it
 # What /admin may ask homie on the host to do; the target is an app name, "all" or "homie"
-HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
+HOST_ACTIONS = ("update", "restart", "stop", "start", "logs", "check", "split", "unsplit", "self-update", "watch", "backup", "offsite", "timemachine", "backup-status")
 # Switches the portal stores itself: body {"enabled": bool}
 TOGGLES = ("autoupdate", "timemachine-register")
 MAX_CONFIG_BYTES = 1_000_000
-# Compose app folder names; srv on the host also checks the name is a real app
-APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# Compose app folder names, or <app>+<service>; homie on the host also checks the name is a real app
+APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\+[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
 ICONS_DIR = os.path.join(DATA_DIR, "icons")
 ICON_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(png|jpe?g|gif|svg|webp|ico|avif)$", re.I)
 MAX_ICON_BYTES = 2_000_000
@@ -205,6 +206,7 @@ class PortalHandler(SimpleHTTPRequestHandler):
         if action == "timemachine-register":
             write_json(TIMEMACHINE_PATH, {"registered": enabled})
             return self.send_json(200, {"registered": enabled})
+        app = app.replace("+", "/")
         auto = set(read_json(AUTOUPDATE_PATH, []))
         auto.add(app) if enabled else auto.discard(app)
         write_json(AUTOUPDATE_PATH, sorted(auto))

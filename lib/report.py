@@ -1,13 +1,15 @@
 """What homie tells the outside world: the portal's data files and Home Assistant notifications.
 
 The portal (no Docker access) shows these files on /admin:
-  updates.json        per app: state, at, version, latest, updateAvailable, running, containers, checkedAt,
-                      source, releases (GitHub release notes), port, commits + recentCommits (apps built from a clone)
+  updates.json        per unit (an app, or "<app>/<service>" split off with x-homie in compose.yml): state, at,
+                      version, latest, updateAvailable, running, containers, checkedAt, source, port, and services:
+                      per service version, latest, updateAvailable, source, releases (GitHub release notes) or
+                      commits + recentCommits (built from the app's clone or a git URL)
   updates-log.jsonl   history, one JSON object per line: app, action, state, at, source, from, to, output
   health.json         checks from `homie watch`
   backups.json        app backups, the offsite copy and Time Machine, from `homie watch` and after a Run now
-  logs/<app>.log      first line: unix time taken, then `docker compose logs`
-and drops requests/<action>@<app> files that `homie process-requests` handles. It also writes
+  logs/<unit>.log     first line: unix time taken, then `docker compose logs` ("/" in a unit written as "+")
+and drops requests/<action>@<unit> files ("+" for "/" again) that `homie process-requests` handles. It also writes
 timemachine.json ({"registered": bool}): whether homie shows and watches this Mac's Time Machine.
 """
 import fcntl
