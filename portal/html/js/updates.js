@@ -2,6 +2,7 @@
  * /admin data views: app cards, an app's detail page (versions, release notes or new commits,
  * actions, live logs, history), health, backups and history, all from /api/updates. The server only records
  * requests; homie on the host does the work and writes the results back, which we poll for.
+ * A card is a unit: an app, or "<app>/<service>" for a service given its own card (x-homie split in compose.yml).
  */
 import { ask } from "./confirm.js";
 import { enhanceSelect } from "./menu.js";
@@ -39,6 +40,7 @@ let wasBackingUp = false;
 let detailApp = null; // app whose detail page is shown
 let logsRun = 0; // bumped to stop a running log follower
 let detailKey = ""; // what the detail page was last rendered from
+let logsUnit = null; // the Logs tab shown: the unit itself or "<app>/<service>" of one of its containers
 
 export function setServices(list) {
   services = list.map((service, index) => ({ ...service, index }));
@@ -52,6 +54,13 @@ export function installUpdates() {
       await post("api/timemachine-register/all", { enabled: register.dataset.tmRegister === "true" });
       return request("watch", "all"); // the health check appears or goes right away
     }
+    const tab = target.closest("[data-logs-unit]");
+    if (tab) {
+      logsUnit = tab.dataset.logsUnit;
+      for (const each of document.querySelectorAll("[data-logs-unit]")) each.setAttribute("aria-pressed", String(each === tab));
+      $("#logs-output").textContent = "Requesting logs…";
+      return followLogs(detailApp);
+    }
     const button = target.closest("[data-action]");
     if (!button) return;
     const { action, app } = button.dataset;
@@ -61,8 +70,12 @@ export function installUpdates() {
   });
   document.addEventListener("change", async ({ target }) => {
     if (target.classList.contains("auto-input")) {
-      await post(`api/autoupdate/${encodeURIComponent(target.dataset.app)}`, { enabled: target.checked });
+      await post(`api/autoupdate/${unitPath(target.dataset.app)}`, { enabled: target.checked });
       refresh();
+    }
+    // A container's own-card switch: homie edits x-homie in compose.yml and logs it as "split" of the app
+    if (target.classList.contains("split-input")) {
+      await request(target.checked ? "split" : "unsplit", target.dataset.unit, `split@${target.dataset.unit.split("/")[0]}`);
     }
     if (target.id === "history-filter") renderHistory();
     if (target.id === "logs-follow" && target.checked && detailApp) followLogs(detailApp);
@@ -107,11 +120,17 @@ async function refresh() {
   pollTimer = setTimeout(refresh, busy ? POLL_BUSY_MS : POLL_IDLE_MS);
 }
 
-async function request(action, app) {
-  const result = await post(`api/${action}/${encodeURIComponent(app)}`);
-  if (result) pending.set(`${action}@${app}`, result.at);
+/** `key`: what the pending request waits for, "<action>@<unit>" as homie logs it. */
+async function request(action, app, key = `${action}@${app}`) {
+  const result = await post(`api/${action}/${unitPath(app)}`);
+  if (result) pending.set(key, result.at);
   else ask({ title: `Could not request ${action} for ${app}.`, message: "Is the portal still running?" });
   refresh();
+}
+
+/** A unit as the server's URLs and homie's files spell it: "app/svc" -> "app+svc". */
+function unitPath(unit) {
+  return unit.split("/").map(encodeURIComponent).join("+");
 }
 
 async function post(url, body = {}) {
@@ -179,21 +198,30 @@ function renderBadges() {
 
 // ---- Apps ----
 
-/** The dashboard service of an app, for its icon and name; none for a stack with several visible services. */
-function serviceOf(app) {
-  const linked = services.filter((service) => service.app === app && !service.hidden);
-  return linked.length === 1 ? linked[0] : undefined;
+/** Dashboard entries of a unit: for "app/svc" the ones naming that service, for "app" the rest of the app's. */
+function entriesOf(unit, { hidden = false } = {}) {
+  const [app, service] = unit.split("/");
+  return services.filter(
+    (entry) => entry.app === app && (hidden || !entry.hidden) && (service ? entry.service === service : !entry.service || !state.status[`${app}/${entry.service}`]),
+  );
 }
 
-function appName(app) {
-  return serviceOf(app)?.name || app;
+/** The dashboard entry of a unit, for its icon and name; none for a stack with several. */
+function serviceOf(unit) {
+  const entries = entriesOf(unit);
+  return entries.length === 1 ? entries[0] : undefined;
+}
+
+/** Its dashboard entry's name, else the service name of a split-off one, else the app name. */
+function appName(unit) {
+  return serviceOf(unit)?.name || unit.split("/")[1] || unit;
 }
 
 function appIcon(name) {
   const service = serviceOf(name);
   if (service) return serviceIconHtml(service, service.index);
-  const stack = services.some((s) => s.app === name && !s.hidden);
-  return serviceIconHtml({ name, icon: stack ? "lucide:layers" : "lucide:box" });
+  const glyph = name.includes("/") ? "container" : entriesOf(name).length > 1 ? "layers" : "box";
+  return serviceIconHtml({ name, icon: `lucide:${glyph}` });
 }
 
 /** One-line state of an app: [text, tone] with tone ok, update, busy or bad. */
@@ -208,7 +236,7 @@ function appState(name, app) {
     return [down && down < app.containers.length ? `${down} of ${app.containers.length} stopped` : "Stopped", "bad"];
   }
   if (app.updateAvailable) {
-    const count = app.commits?.length;
+    const count = (app.services || []).reduce((sum, service) => sum + (service.commits?.length || 0), 0);
     return [count ? `${count} new ${count === 1 ? "commit" : "commits"}` : `${app.latest || "New version"} available`, "update"];
   }
   return ["Up to date", "ok"];
@@ -251,14 +279,23 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
   const switched = detailApp !== name;
   detailApp = name;
   if (!app) {
+    // A card just joined its stack again (or the stack's last service got its own): show the stack
+    const [stack, service] = name.split("/");
+    const moved = service ? state.status[stack] && stack : Object.keys(state.status).find((unit) => unit.startsWith(`${name}/`));
+    if (moved) {
+      location.hash = `#app/${encodeURIComponent(moved)}`;
+      return;
+    }
     box.innerHTML = `<a class="back" href="#apps">← Apps</a><p class="message">${Object.keys(state.status).length ? `No app named ${escapeHtml(name)}.` : "Loading…"}</p>`;
     return;
   }
+  if (switched) logsUnit = name;
   const logs = keepLogs && !switched ? $("#logs-output")?.textContent : null;
   const following = $("#logs-follow")?.checked ?? true;
   const [label, tone] = appState(name, app);
   const updating = busy("update", name);
-  const linked = services.filter((service) => service.app === name);
+  const linked = entriesOf(name, { hidden: true });
+  const [appFolder, ownService] = name.split("/");
   box.innerHTML = `
     <a class="back" href="#apps">← Apps</a>
     <div class="detail-head">
@@ -290,18 +327,14 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       [`homie restart ${name}`, "restart its containers"],
       [`homie down ${name}`, `stop it (start again: homie up ${name})`],
       [`homie logs ${name}`, "follow its logs"],
-      [`nano ~/srv/apps/${name}/compose.yml`, `change it, then: homie up ${name}`],
+      [`homie split ${appFolder} <service>..`, "give services their own card (--off: one card again)"],
+      [`nano ~/srv/apps/${appFolder}/compose.yml`, `change it, then: homie up ${appFolder}`],
     ])}
 
     <div class="detail-grid">
       <div class="card">
         <h2>Version</h2>
-        <dl class="facts">
-          <dt>Installed</dt><dd class="mono">${escapeHtml(app.version || "unknown")}${app.recentCommits?.[0] ? ` <span class="muted">${escapeHtml(app.recentCommits[0].subject)}</span>` : ""}</dd>
-          <dt>Latest</dt><dd class="mono">${app.updateAvailable ? escapeHtml(app.latest || "newer image") : "same"}</dd>
-          <dt>Checked</dt><dd>${app.checkedAt ? timeAgo(app.checkedAt) : "never"}</dd>
-          <dt>Last update</dt><dd>${app.at ? `${app.state === "failed" ? "failed" : "done"} ${timeAgo(app.at)}` : "—"}</dd>
-        </dl>
+        ${versionHtml(app)}
       </div>
       <div class="card">
         <h2>On the dashboard</h2>
@@ -318,15 +351,15 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
               )
               .join("")}</ul>`
           : `<p class="muted">Not on the dashboard yet.</p>
-             <button type="button" class="small" data-add-service="${escapeHtml(name)}" data-port="${app.port || ""}">+ Add to dashboard…</button>`}
+             <button type="button" class="small" data-add-service="${escapeHtml(appFolder)}" data-service="${escapeHtml(ownService || "")}" data-port="${app.port || ""}">+ Add to dashboard…</button>`}
       </div>
     </div>
 
-    ${containersHtml(app)}
+    ${containersHtml(name, app)}
 
     <div class="card">
-      <h2>${app.updateAvailable ? "What's new" : app.recentCommits?.length ? "Recent commits" : "Release notes"}</h2>
-      ${changesHtml(app)}
+      <h2>${app.updateAvailable ? "What's new" : "Release notes"}</h2>
+      ${(app.services || []).length > 1 ? servicesChangesHtml(app) : changesHtml(app.services?.[0] || {})}
     </div>
 
     <div class="card">
@@ -335,6 +368,7 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
         <span class="spacer"></span>
         <label class="auto-toggle"><input type="checkbox" id="logs-follow" ${following ? "checked" : ""}> Live</label>
       </div>
+      ${logTabsHtml(name, app)}
       <pre class="log-output" id="logs-output">${escapeHtml(logs ?? "Requesting logs…")}</pre>
     </div>
 
@@ -345,17 +379,31 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
   if (switched || logs == null) followLogs(name); // also when the page first rendered before the data came in
 }
 
-function containersHtml(app) {
+/** Every service of the app the unit belongs to, across all its cards. */
+function appServiceNames(unit) {
+  const app = unit.split("/")[0];
+  return Object.entries(state.status)
+    .filter(([each]) => each.split("/")[0] === app)
+    .flatMap(([, info]) => (info.services || []).map((service) => service.service));
+}
+
+/** The unit's containers, each with a switch giving it its own card (for apps with more than one service). */
+function containersHtml(unit, app) {
   if (!app.containers?.length) return "";
+  const folder = unit.split("/")[0];
+  const splittable = appServiceNames(unit).length > 1;
   return `
     <div class="card">
       <h2>Containers</h2>
       <ul class="linked">${app.containers
         .map((c) => {
           const ok = c.state === "running" && c.health !== "unhealthy";
+          const own = `${folder}/${c.service}`;
+          const splitting = pending.has(`split@${folder}`);
           return `
         <li>
           <span class="linked-text mono">${escapeHtml(c.service)}</span>
+          ${splittable ? `<label class="auto-toggle" title="Show ${escapeHtml(c.service)} as its own card under Apps"><input type="checkbox" class="split-input" data-unit="${escapeHtml(own)}" ${state.status[own] ? "checked" : ""} ${splitting ? "disabled" : ""}> Own card</label>` : ""}
           <span class="pill tone-${ok ? "ok" : "bad"}">${escapeHtml(c.health ? `${c.state}, ${c.health}` : c.state)}</span>
         </li>`;
         })
@@ -363,8 +411,55 @@ function containersHtml(app) {
     </div>`;
 }
 
+/** Installed vs latest: facts for one service, a row per service for a stack. */
+function versionHtml(app) {
+  const list = app.services || [];
+  const when = `
+    <dt>Checked</dt><dd>${app.checkedAt ? timeAgo(app.checkedAt) : "never"}</dd>
+    <dt>Last update</dt><dd>${app.at ? `${app.state === "failed" ? "failed" : "done"} ${timeAgo(app.at)}` : "—"}</dd>`;
+  if (list.length > 1) {
+    return `<dl class="facts">${list
+      .map((s) => `<dt class="mono">${escapeHtml(s.service)}</dt><dd class="mono">${escapeHtml(s.version || "unknown")}${s.updateAvailable ? ` → ${escapeHtml(s.latest || "newer")}` : ""}</dd>`)
+      .join("")}${when}</dl>`;
+  }
+  const one = list[0] || app;
+  return `<dl class="facts">
+    <dt>Installed</dt><dd class="mono">${escapeHtml(one.version || "unknown")}${one.recentCommits?.[0] && !one.commits?.length ? ` <span class="muted">${escapeHtml(one.recentCommits[0].subject)}</span>` : ""}</dd>
+    <dt>Latest</dt><dd class="mono">${one.updateAvailable ? escapeHtml(one.latest || "newer image") : "same"}</dd>${when}</dl>`;
+}
+
+/** A collapsible section per service, the ones with an update first and open. */
+function servicesChangesHtml(app) {
+  return [...app.services]
+    .sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable))
+    .map(
+      (service) => `
+      <details class="release" ${service.updateAvailable ? "open" : ""}>
+        <summary>
+          <strong class="mono">${escapeHtml(service.service)}</strong>
+          <span class="muted mono">${escapeHtml(service.version || "unknown")}</span>
+          ${service.updateAvailable ? `<span class="pill tone-update">${escapeHtml(service.latest || "new version")}</span>` : ""}
+          ${service.source ? `<a href="${escapeHtml(safeUrl(service.source))}" target="_blank" rel="noopener">source</a>` : ""}
+        </summary>
+        <div class="notes">${changesHtml(service)}</div>
+      </details>`,
+    )
+    .join("");
+}
+
+/** "All" plus a tab per container, when the unit has more than one. */
+function logTabsHtml(unit, app) {
+  const containers = app.containers || [];
+  if (containers.length < 2) return "";
+  const folder = unit.split("/")[0];
+  const tabs = [[unit, "All"], ...containers.map((c) => [`${folder}/${c.service}`, c.service])];
+  return `<div class="segmented log-tabs" role="group" aria-label="Logs of">${tabs
+    .map(([each, label]) => `<button type="button" data-logs-unit="${escapeHtml(each)}" aria-pressed="${each === logsUnit}">${escapeHtml(label)}</button>`)
+    .join("")}</div>`;
+}
+
+/** Release notes, or commits for a service built from source: the new upstream ones, else the ones it runs. */
 function changesHtml(app) {
-  // An app built from its own clone: the new upstream commits, else the ones it runs
   const commits = app.commits?.length ? app.commits : app.recentCommits;
   if (commits?.length) {
     const base = app.source?.startsWith("https://github.com/") ? `${app.source}/commit/` : "";
@@ -402,7 +497,7 @@ async function followLogs(app) {
   const output = () => $("#logs-output");
   while (run === logsRun && detailApp === app && output()) {
     if (!document.hidden) {
-      const text = await fetchLogs(app);
+      const text = await fetchLogs(logsUnit || app);
       if (run !== logsRun || !output()) return;
       const box = output();
       const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
@@ -414,14 +509,14 @@ async function followLogs(app) {
   }
 }
 
-/** Ask homie for the latest log lines, then wait for logs/<app>.log to be (re)written. */
+/** Ask homie for the latest log lines, then wait for logs/<unit>.log to be (re)written. */
 async function fetchLogs(app) {
-  const result = await post(`api/logs/${encodeURIComponent(app)}`);
+  const result = await post(`api/logs/${unitPath(app)}`);
   if (!result) return "Could not request logs.";
   const deadline = Date.now() + LOG_WAIT_MS;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`data/logs/${encodeURIComponent(app)}.log`, { cache: "no-store" });
+      const response = await fetch(`data/logs/${unitPath(app)}.log`, { cache: "no-store" });
       // homie writes the time it took the logs as the first line
       const [first, ...rest] = (response.ok ? await response.text() : "").split("\n");
       if (Number(first) >= result.at) return rest.join("\n") || "(no output)";
@@ -726,7 +821,7 @@ const FAILED_WORDS = {
 };
 const ACTION_WORDS = {
   update: "Updated", restart: "Restarted", stop: "Stopped", start: "Started", up: "Started", down: "Stopped",
-  backup: "Backed up", logs: "Read logs of", login: "Logged in to",
+  backup: "Backed up", logs: "Read logs of", login: "Logged in to", split: "Changed the cards of",
 };
 
 function historyLabel({ app, action, state: result }) {

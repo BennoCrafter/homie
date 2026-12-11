@@ -21,7 +21,7 @@ from common import (  # noqa: E402
     APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
     VERSION, ok, wait_docker as docker_up,
 )
-from compose import apps, compose, config, containers, file_args, parse_unit, set_split, unit_file, unit_services, units  # noqa: E402
+from compose import apps, compose, config, containers, file_args, parse_unit, set_split, split_of, unit_file, unit_services, units  # noqa: E402
 from report import (  # noqa: E402
     AUTO_PATH, BACKUPS_PATH, HEALTH_PATH, LOGS_DIR, PORTAL_DATA, REQUESTS_DIR, STATE_DIR, STATUS_PATH,
     locked, log, notify, read_json, set_status, write_json,
@@ -539,15 +539,17 @@ def new_app(name, port):
 def split(name, wanted):
     """Give these services their own card in the portal (none: one card again), link the app's dashboard
     entries to them, commit the compose change and refresh the app's units in updates.json."""
-    known = list(config(name).get("services", {}))
+    resolved = config(name)
+    known = list(resolved.get("services", {}))
     if unknown := [s for s in wanted if s not in known]:
         sys.exit(f"{name} has no service {', '.join(unknown)}. Services: {', '.join(known)}")
     wanted = [s for s in known if s in wanted]
+    before = split_of(resolved)
     set_split(name, wanted)
     if wanted:
         link_entries(name)
     gitops.commit(f"{name}: own card for {', '.join(wanted)}" if wanted else f"{name}: one card again")
-    log(name, "split", "ok", to=", ".join(wanted) or None)
+    log(name, "split", "ok", **{"from": ", ".join(before) or "one card", "to": ", ".join(wanted) or "one card"})
     check(name)
 
 

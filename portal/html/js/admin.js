@@ -197,7 +197,11 @@ document.addEventListener("click", async ({ target }) => {
   const app = add?.dataset.addService;
   const saved = edit
     ? await editService(config, Number(edit.dataset.editService))
-    : await editService(config, null, { name: app, app, ...(add.dataset.port && { port: Number(add.dataset.port) }) });
+    : await editService(config, null, {
+        name: add.dataset.service || app, app,
+        ...(add.dataset.service && { service: add.dataset.service }),
+        ...(add.dataset.port && { port: Number(add.dataset.port) }),
+      });
   if (saved) await loadConfig();
 });
 

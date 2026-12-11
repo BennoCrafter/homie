@@ -12,7 +12,7 @@ import { $, escapeHtml } from "./util.js";
 
 // Optional fields that are dropped from config.json when left empty (host and protocol, only set by
 // hand in config.json, are kept as they are)
-const TEXT_FIELDS = ["desc", "group", "url", "icon", "app", "path"];
+const TEXT_FIELDS = ["desc", "group", "url", "icon", "app", "service", "path"];
 
 const dialog = document.createElement("dialog");
 dialog.className = "service-dialog";
@@ -51,6 +51,8 @@ dialog.innerHTML = `
       </label>
       <label>App <select name="app"><option value="">none</option></select>
         <span class="muted">links it to its updates in Admin</span></label>
+      <label class="service-field">Service <select name="service"><option value="">whole app</option></select>
+        <span class="muted">the container it opens, for a service with its own card</span></label>
       <div class="checks-col">
         <label class="check"><input type="checkbox" name="newTab"> Open in new tab</label>
         <label class="check"><input type="checkbox" name="hidden"> Hidden <span class="muted">· only shown while editing</span></label>
@@ -69,12 +71,14 @@ document.body.append(dialog);
 
 const form = $("form", dialog);
 let current = null; // { config, index, done }
+let appServices = {}; // app -> its compose services, from updates.json
 enhanceSelect(form.elements.app, {
   icon: (app) => {
     const service = current?.config.services.find((s) => s.app === app);
     return `<span class="icon">${app ? serviceIconHtml(service || { name: app, icon: "lucide:box" }) : lucideGlyph("circle-off")}</span>`;
   },
 });
+enhanceSelect(form.elements.service, { icon: (name) => `<span class="icon">${lucideGlyph(name ? "container" : "layers")}</span>` });
 
 /** `defaults` prefill a new service (index null), e.g. { name, app } from an app's page in /admin. */
 export function editService(config, index, defaults = {}) {
@@ -90,21 +94,34 @@ export function editService(config, index, defaults = {}) {
   $("#group-names").innerHTML = [...new Set(config.services.map((s) => s.group).filter(Boolean))]
     .map((group) => `<option value="${escapeHtml(group)}">`)
     .join("");
-  loadApps(service.app);
+  loadApps(service.app, service.service);
   preview();
   dialog.showModal();
   return new Promise((done) => (current = { config, index, done }));
 }
 
-/** App folders homie reports, for the App select. */
-async function loadApps(selected = "") {
-  let apps = [];
+/** App folders homie reports, for the App select ("app/svc" units are services of "app"). */
+async function loadApps(selected = "", service = "") {
+  appServices = {};
   try {
-    apps = Object.keys((await (await fetch("api/updates", { cache: "no-store" })).json()).status);
+    const status = (await (await fetch("api/updates", { cache: "no-store" })).json()).status;
+    for (const [unit, info] of Object.entries(status)) {
+      const app = unit.split("/")[0];
+      appServices[app] = [...(appServices[app] || []), ...(info.services || []).map((s) => s.service)];
+    }
   } catch {}
-  apps = [...new Set([...apps, selected].filter(Boolean))].sort();
+  const apps = [...new Set([...Object.keys(appServices), selected].filter(Boolean))].sort();
   form.elements.app.innerHTML = `<option value="">none</option>` + apps.map((app) => `<option>${escapeHtml(app)}</option>`).join("");
   form.elements.app.value = selected;
+  loadServices(service);
+}
+
+/** The app's services, for the Service select; hidden for an app with just one. */
+function loadServices(selected = "") {
+  const names = [...new Set([...(appServices[form.elements.app.value] || []), selected].filter(Boolean))];
+  form.elements.service.innerHTML = `<option value="">whole app</option>` + names.map((name) => `<option>${escapeHtml(name)}</option>`).join("");
+  form.elements.service.value = selected;
+  $(".service-field", dialog).hidden = names.length < 2;
 }
 
 function setMode(mode) {
@@ -175,6 +192,7 @@ form.addEventListener("submit", (event) => {
 
 dialog.addEventListener("close", () => current?.done(false)); // after a save, done() already ran
 dialog.addEventListener("input", preview);
+form.elements.app.addEventListener("change", () => loadServices());
 dialog.addEventListener("click", async ({ target }) => {
   const mode = target.closest("button[data-mode]")?.dataset.mode; // the dialog itself carries data-mode too
   if (mode) {
