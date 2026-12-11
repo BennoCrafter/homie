@@ -2,8 +2,8 @@
 class Homie < Formula
   desc "Run a Mac home server's compose apps: updates, backups, health checks and a portal"
   homepage "https://github.com/BennoCrafter/homie"
-  url "https://github.com/BennoCrafter/homie/archive/refs/tags/v0.4.1.tar.gz"
-  sha256 "f93b9020d7d0ad391d4c6bfc5f40a601c6c11a66c1b3a9315b8cb1dda00d5638"
+  url "https://github.com/BennoCrafter/homie/archive/refs/tags/v0.5.0.tar.gz"
+  sha256 "b2d788574e7f82bdbfb33d484a512658aaf81fdae16fe25d0f0e2721e4cfe3fe"
   license "MIT"
 
   depends_on :macos
