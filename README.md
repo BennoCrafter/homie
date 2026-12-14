@@ -64,6 +64,10 @@ homie portal install && homie up
 
 With `[notify]` set, homie calls Home Assistant's REST API: failures (update, backup, offsite, a check failing twice in a row) go to `push` (e.g. your phone's `mobile_app_*`), new versions and recoveries to the HA notification panel.
 
+## Docs site
+
+With `[docs]` in homie.toml, homie ties apps to a docs site in an Astro Starlight repo. `repo` is a local clone: `homie new <app>` writes `src/content/docs/apps/<app>.md` from a stub (never over an existing page), then pulls, commits "docs: stub for <app>" and pushes; if that fails it only warns. `url` is the site: every dashboard tile linked to an app, and the app's page in /admin, get a *docs* link to `<url>/apps/<app>/` (it shows after the next `homie watch`).
+
 ## Portal
 
 `portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its containers, versions and release notes per service, live logs (all or one container), health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
