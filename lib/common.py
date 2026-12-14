@@ -47,7 +47,8 @@ BACKUP_KEEP_DAYS = 14
 # Installed by Homebrew: this path stays the same across upgrades, so LaunchAgents point here
 HOMIE_BIN = Path(shutil.which("homie") or "/opt/homebrew/bin/homie")
 
-os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
+# /usr/sbin: netstat and sysctl (stats.py); LaunchAgents start without it
+os.environ["PATH"] = f"{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "") + ":/usr/sbin:/sbin"
 
 BLUE, YEL, RED, GRN, OFF = "\033[1;34m", "\033[1;33m", "\033[1;31m", "\033[1;32m", "\033[0m"
 
@@ -111,7 +112,7 @@ def install_agent(name, argv, trigger):
   <array>{program}</array>
   {trigger}
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <dict><key>PATH</key><string>{Path.home()}/.orbstack/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
 </dict>
