@@ -20,6 +20,7 @@ If you are not on the server, run commands over SSH (`ssh <user>@<server>.local 
 
 ## Look before you change
 
+- Docs: when `[docs] repo` in `~/srv/homie.toml` is set, that clone holds the server's documentation (Markdown under `src/content/docs/`, one page per app named like its folder). Read the page about what you're working on first, and update it after changing how something is set up.
 - `homie status --json`: apps, containers up, version, update available, last update, backup age.
 - Backups of all kinds (app `backup.sh`, offsite, Time Machine): `~/srv/data/portal/backups.json`, rewritten by `homie watch`. Time Machine is only watched when `timemachine.json` there says `registered`.
 - `homie doctor --json`: health checks with `hint` telling how to fix each failing one.
