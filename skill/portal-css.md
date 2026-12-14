@@ -33,6 +33,7 @@ main
             .service-text > .service-name, .service-desc (two lines at most)
             .service-address      ":8001" or a host
             .status-dot.up|.down  only when status dots are on
+          a.service-docs          "docs" link next to the tile link, only with [docs] url and an app
 ```
 
 Admin uses `.sidebar`, `.side-nav`, `.admin-main`, `.card`, `.app-card`, `.pill.tone-ok|update|bad|busy`. Status uses the same `.service` rows as the list view.

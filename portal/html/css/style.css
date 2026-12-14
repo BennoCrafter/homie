@@ -261,6 +261,20 @@ a.service:hover {
   background: var(--line);
 }
 
+/* Docs site page of the tile's app: quiet until hovered or focused */
+.service-docs {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.service-docs:hover,
+.service-docs:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 .status-dot.up   { background: var(--up); }
 .status-dot.down { background: var(--down); }
 
@@ -308,6 +322,16 @@ body[data-view="grid"] .service-address {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+body[data-view="grid"] .service-docs {
+  position: absolute;
+  right: calc(12px * var(--density));
+  bottom: calc(12px * var(--density));
+}
+
+body[data-view="grid"] .service:has(.service-docs) .service-address {
+  padding-right: 2.5rem; /* room for the docs link */
 }
 
 body[data-view="grid"] .status-dot {

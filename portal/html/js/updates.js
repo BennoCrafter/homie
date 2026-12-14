@@ -302,7 +302,7 @@ export function renderDetail(name, { keepLogs = false, ifChanged = false } = {})
       <div class="icon icon-large">${appIcon(name)}</div>
       <div class="titles">
         <h1>${escapeHtml(appName(name))}</h1>
-        <p class="muted"><span class="mono">${escapeHtml(name)}</span>${app.source ? ` · <a href="${escapeHtml(safeUrl(app.source))}" target="_blank" rel="noopener">source</a>` : ""}</p>
+        <p class="muted"><span class="mono">${escapeHtml(name)}</span>${app.source ? ` · <a href="${escapeHtml(safeUrl(app.source))}" target="_blank" rel="noopener">source</a>` : ""}${state.health?.docsUrl ? ` · <a href="${escapeHtml(`${state.health.docsUrl}/apps/${encodeURIComponent(appFolder)}/`)}" target="_blank" rel="noopener">docs</a>` : ""}</p>
       </div>
       <span class="pill tone-${tone}">${escapeHtml(label)}</span>
     </div>

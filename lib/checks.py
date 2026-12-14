@@ -347,6 +347,7 @@ def health_report():
         "version": VERSION,
         "latestVersion": read_json(STATE_DIR / "latest.json", {}).get("version"),
         "checks": health_checks(),
+        "docsUrl": CONFIG["docs"]["url"].rstrip("/"),  # the portal links each app's page on the docs site
     }
 
 

@@ -3,6 +3,14 @@ import { serviceIconHtml } from "./icons.js";
 import { $, escapeHtml } from "./util.js";
 
 const STATUS_TIMEOUT_MS = 4000;
+let docsUrl = ""; // [docs] url from homie.toml, via health.json: a "docs" link on tiles of an app
+
+/** Re-renders `config` when the docs site's URL changed. */
+export function setDocsUrl(url, config) {
+  if ((url || "") === docsUrl) return;
+  docsUrl = url || "";
+  if (config) renderPortal(config);
+}
 
 /** In edit mode (body.editing, see editmode.js) hidden services show too, as draggable tiles without status checks. */
 export function renderPortal(config) {
@@ -88,6 +96,7 @@ function serviceHtml(service, dots) {
         <span class="service-address">${escapeHtml(addressLabel(service, url))}</span>
         ${dots ? `<span class="status-dot" title="Checking…"></span>` : ""}
       </${tag}>
+      ${docsUrl && service.app && !editing ? `<a class="service-docs" href="${escapeHtml(`${docsUrl}/apps/${encodeURIComponent(service.app)}/`)}" target="_blank" rel="noopener" title="${escapeHtml(service.name)} in the docs">docs</a>` : ""}
     </div>`;
 }
 

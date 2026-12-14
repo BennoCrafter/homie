@@ -4,7 +4,7 @@
  */
 import { fetchConfigText } from "./config.js";
 import { installIconFallback } from "./icons.js";
-import { renderError, renderPortal } from "./portal.js";
+import { renderError, renderPortal, setDocsUrl } from "./portal.js";
 import { applyCachedTheme, applyTheme } from "./theme.js";
 import { $ } from "./util.js";
 
@@ -38,6 +38,7 @@ async function refreshAdminBadge() {
     const response = await fetch("api/updates", { cache: "no-store" });
     if (!response.ok) return;
     const { status, health } = await response.json();
+    setDocsUrl(health?.docsUrl, document.body.classList.contains("editing") ? null : state.config);
     const apps = Object.values(status);
     const updates = apps.filter((app) => app.updateAvailable).length;
     const problems = apps.filter((app) => app.state === "failed").length + (health?.checks || []).filter((check) => !check.ok).length;
