@@ -352,3 +352,46 @@ class ChatContext(unittest.TestCase):
             self.assertEqual(prompt, "(Context: docs page Garage)\n\nWhy is the garage open?")
             self.assertEqual(chatserver.entries("abc123")[0][0]["text"], "Why is the garage open?")
             chatserver.running.pop("abc123", None)
+
+
+class Route(unittest.TestCase):
+    CADDYFILE = """(proxy) {
+\treverse_proxy host.docker.internal:{args[0]}
+}
+
+(apps) {
+\t@jellyfin host jellyfin.box.example
+\thandle @jellyfin {
+\t\timport proxy 8096
+\t}
+\thandle {
+\t\trespond "Unknown app" 404
+\t}
+}
+"""
+
+    def route(self, text, name, port):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "caddy" / "Caddyfile"
+            file.parent.mkdir()
+            file.write_text(text)
+            config = {**homie.CONFIG, "caddy": {"file": str(file), "domain": "box.example"}}
+            with mock.patch.object(homie, "CONFIG", config), mock.patch.object(homie, "compose") as compose, \
+                    mock.patch.object(homie.gitops, "commit"), mock.patch.object(homie, "apps", return_value=["caddy"]):
+                homie.add_route(name, port)
+                homie.add_route(name, port)  # a second run changes nothing
+            return file.read_text(), compose
+
+    def test_adds_a_block_above_the_catch_all_in_the_files_style(self):
+        text, compose = self.route(self.CADDYFILE, "magpie", "8014")
+        self.assertIn("\t@magpie host magpie.box.example\n\thandle @magpie {\n\t\timport proxy 8014\n\t}\n\thandle {", text)
+        self.assertEqual(text.count("magpie.box.example"), 1)
+        compose.assert_called_with("caddy", "restart")
+
+    def test_without_a_proxy_snippet_it_uses_reverse_proxy(self):
+        text, _ = self.route("http://*.box.example {\n\thandle {\n\t\trespond 404\n\t}\n}\n", "docs", "8016")
+        self.assertIn("\treverse_proxy host.docker.internal:8016\n", text)
+
+    def test_rejects_odd_names(self):
+        with self.assertRaises(ValueError):
+            self.route(self.CADDYFILE, "Bad Name", "80")

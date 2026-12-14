@@ -35,3 +35,7 @@ remote = ""                   # optional remote to push to (empty = local only)
 [docs]                        # docs site (Astro Starlight repo); `homie new` adds a stub page per app; empty repo = off
 repo = ""                     # local clone to commit and push stubs to, e.g. "~/srv/docs"
 url = ""                      # site base URL for the portal's docs links, e.g. "http://docs.example.com" (empty = no links)
+
+[caddy]                       # subdomains: `homie new` and `homie route` add <name>.<domain> to this Caddyfile; empty = off
+file = ""                     # e.g. "~/srv/apps/caddy/Caddyfile"; restarted after a change if it's an app's folder
+domain = ""                   # e.g. "home.example.com", with a wildcard DNS record *.home.example.com -> this Mac

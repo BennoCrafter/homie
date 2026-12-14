@@ -68,6 +68,10 @@ With `[notify]` set, homie calls Home Assistant's REST API: failures (update, ba
 
 With `[docs]` in homie.toml, homie ties apps to a docs site in an Astro Starlight repo. `repo` is a local clone: `homie new <app>` writes `src/content/docs/apps/<app>.md` from a stub (never over an existing page), then pulls, commits "docs: stub for <app>" and pushes; if that fails it only warns. `url` is the site: every dashboard tile linked to an app, and the app's page in /admin, get a *docs* link to `<url>/apps/<app>/` (it shows after the next `homie watch`).
 
+## Subdomains
+
+With `[caddy]` in homie.toml (`file` = your Caddyfile, `domain` = e.g. `home.example.com` with a wildcard DNS record pointing at the Mac), `homie new <app> <port>` also routes `<app>.<domain>` to that port, and `homie route <name> <port>` does it for anything already running (a second service of a stack, say). The block goes above a `# homie: routes` line if the Caddyfile has one, else above its catch-all `handle {`, in the file's style (`import proxy <port>` when it defines a `(proxy)` snippet, else `reverse_proxy host.docker.internal:<port>`). Caddy is restarted when the Caddyfile sits in an app folder, and apps/ is committed.
+
 ## Portal
 
 `portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its containers, versions and release notes per service, live logs (all or one container), health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).

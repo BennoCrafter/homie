@@ -42,7 +42,8 @@ Apps
   down    [app]         Stop one app, or all
   restart [app]         Restart one app, or all
   logs    <app>         Follow logs
-  new     <app> [port]  Create apps/<app>/compose.yml, data/<app>/ and a portal entry
+  new     <app> [port]  Create apps/<app>/compose.yml, data/<app>/, a portal entry (and a [caddy] subdomain)
+  route   <name> <port> Give a host port the subdomain <name>.<[caddy] domain> in the Caddyfile
   split   <app> [service..|--off]  Give services their own card in the portal (x-homie: in compose.yml)
   Wherever an app goes, <app>/<service> names one of its services: homie update media-stack/prowlarr
 
@@ -539,6 +540,42 @@ def new_app(name, port):
         docs_stub(name, port)
     except OSError as error:  # the app is made; a docs problem must not fail `homie new`
         warn(f"No docs stub: {error}")
+    if CONFIG["caddy"]["file"]:
+        try:
+            add_route(name, port)
+        except (OSError, ValueError) as error:  # same: the app exists either way
+            warn(f"No subdomain: {error}")
+
+
+def add_route(name, port):
+    """With [caddy] set: route <name>.<domain> to host port <port> in the Caddyfile and restart Caddy.
+    The block goes above `# homie: routes` if the file has that line, else above the catch-all `handle {`."""
+    file, domain = Path(CONFIG["caddy"]["file"]).expanduser(), CONFIG["caddy"]["domain"]
+    if not file.is_file() or not domain:
+        raise ValueError("set [caddy] file and domain in homie.toml")
+    if not re.fullmatch(r"[a-z0-9-]+", name) or not str(port).isdigit():
+        raise ValueError("name must be lowercase letters, digits and -, port a number")
+    host = f"{name}.{domain}"
+    text = file.read_text()
+    if re.search(rf"\bhost {re.escape(host)}\b", text):
+        return ok(f"{host} is already in {file}")
+    lines = text.splitlines(keepends=True)
+    anchor = next((i for i, line in enumerate(lines) if line.strip() == "# homie: routes"), None)
+    if anchor is None:
+        anchor = next((i for i, line in enumerate(lines) if line.strip() == "handle {"), None)
+    if anchor is None:
+        raise ValueError(f"no `# homie: routes` line or catch-all `handle {{` in {file}")
+    indent = lines[anchor][: len(lines[anchor]) - len(lines[anchor].lstrip())]
+    matcher = "@" + re.sub(r"[^a-z0-9]", "", name)
+    # follow the file's own style when it has a (proxy) snippet
+    target = f"import proxy {port}" if "(proxy)" in text else f"reverse_proxy host.docker.internal:{port}"
+    block = f"{indent}{matcher} host {host}\n{indent}handle {matcher} {{\n{indent}\t{target}\n{indent}}}\n"
+    file.write_text("".join(lines[:anchor]) + block + "".join(lines[anchor:]))
+    ok(f"{host} -> port {port}")
+    caddy_app = file.parent.name
+    if caddy_app in apps():
+        compose(caddy_app, "restart")
+    gitops.commit(f"Route {host}")
 
 
 DOCS_STUB = """---
@@ -773,6 +810,13 @@ def main(argv):
         if not arg:
             sys.exit(USAGE)
         new_app(arg, argv[2] if len(argv) > 2 else "8081")
+    elif cmd == "route":
+        if len(argv) < 3:
+            sys.exit(USAGE)
+        try:
+            add_route(argv[1], argv[2])
+        except (OSError, ValueError) as error:
+            sys.exit(f"homie route: {error}")
     elif cmd == "portal" and arg == "install":
         portal_install("--force" in argv)
     elif cmd == "skill" and arg == "install":
