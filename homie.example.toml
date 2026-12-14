@@ -31,3 +31,7 @@ port = 8790                   # on 127.0.0.1 only; after changing it run `homie 
 
 [git]                         # apps/ is a git repo homie commits to after every change
 remote = ""                   # optional remote to push to (empty = local only)
+
+[docs]                        # docs site (Astro Starlight repo); `homie new` adds a stub page per app; empty repo = off
+repo = ""                     # local clone to commit and push stubs to, e.g. "~/srv/docs"
+url = ""                      # site base URL for the portal's docs links, e.g. "http://docs.example.com" (empty = no links)
