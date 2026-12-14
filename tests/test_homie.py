@@ -194,6 +194,29 @@ class VersionTest(unittest.TestCase):
             self.assertEqual(checks.pull_source("other"), (True, ""))  # not a clone: nothing to pull
 
 
+class DocsStubTest(unittest.TestCase):
+    def test_stub_is_committed_pushed_and_never_overwritten(self):
+        base = Path(tempfile.mkdtemp())
+        git = lambda cwd, *args: __import__("subprocess").run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
+        git(base, "init", "-q", "--bare", "-b", "main", "origin.git")
+        git(base, "clone", "-q", "origin.git", "docs")
+        git(base / "docs", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start")
+        git(base / "docs", "push", "-q", "origin", "main")
+        page = base / "docs/src/content/docs/apps/wiki.md"
+        with mock.patch.dict(homie.CONFIG["docs"], repo=str(base / "docs"), url="http://docs.box.example.org/"):
+            homie.docs_stub("wiki", "8090")
+            text = page.read_text()
+            self.assertTrue(text.startswith("---\ntitle: wiki\n"))
+            self.assertIn("| Port | 8090 |", text)
+            self.assertIn("| URL | http://wiki.box.example.org |", text)
+            self.assertEqual(git(base / "origin.git", "log", "-1", "--format=%s").stdout.strip(), "docs: stub for wiki")
+            page.write_text("written by hand")
+            homie.docs_stub("wiki", "8090")
+            self.assertEqual(page.read_text(), "written by hand")
+        with mock.patch.dict(homie.CONFIG["docs"], repo=str(base / "missing")):
+            homie.docs_stub("wiki", "8090")  # only warns
+
+
 class TimeMachineTest(unittest.TestCase):
     def describe(self, prefs=None, mounted=True, status=None):
         from datetime import datetime

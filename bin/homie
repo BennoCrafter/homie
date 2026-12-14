@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -18,8 +19,8 @@ import gitops  # noqa: E402
 import stats  # noqa: E402
 import timemachine  # noqa: E402
 from common import (  # noqa: E402
-    APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SETUP_DIR, STABLE_DIR, TZ,
-    VERSION, ok, wait_docker as docker_up,
+    APPS_DIR, BACKUP_DIR, BACKUP_KEEP_DAYS, CONFIG, CONFIG_EXAMPLE, CONFIG_PATH, DATA_DIR, HOMIE_BIN, SERVER_NAME, SETUP_DIR, STABLE_DIR, TZ,
+    VERSION, ok, warn, wait_docker as docker_up,
 )
 from compose import apps, compose, config, containers, file_args, parse_unit, set_split, split_of, unit_file, unit_services, units  # noqa: E402
 from report import (  # noqa: E402
@@ -534,6 +535,74 @@ def new_app(name, port):
     gitops.commit(f"Add {name}")
     print(f"Created {d / 'compose.yml'} (data: {DATA_DIR / name})")
     print(f"Edit it, then: homie up {name}")
+    try:
+        docs_stub(name, port)
+    except OSError as error:  # the app is made; a docs problem must not fail `homie new`
+        warn(f"No docs stub: {error}")
+
+
+DOCS_STUB = """---
+title: {name}
+description: TODO one line, what it is for
+---
+:::note[Stub]
+Created by `homie new`. Fill in the sections below, or ask Claude to "document {name} in the homelab docs".
+:::
+
+## What it is
+TODO
+
+## Where it runs
+| | |
+|---|---|
+| Host | {host} (homie app `{name}`) |
+| Port | {port} |
+| URL | {url} |
+| Compose | `~/srv/apps/{name}/compose.yml` |
+| Data | `~/srv/data/{name}` |
+
+## How it connects
+TODO
+
+## Set up by hand
+TODO
+
+## Secrets
+Stored in `~/srv/apps/{name}/.env` (git-ignored). TODO list the keys, never the values.
+
+## Backups
+TODO
+
+## When it breaks
+TODO
+"""
+
+
+def docs_stub(name, port):
+    """With [docs] repo set: add src/content/docs/apps/<name>.md to the docs site, commit and push. Only warns on failure."""
+    if not CONFIG["docs"]["repo"]:
+        return
+    repo = Path(CONFIG["docs"]["repo"]).expanduser()
+    if not repo.is_dir():
+        return warn(f"[docs] repo {repo} does not exist, no docs stub")
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    # Pull first, so a page someone already wrote upstream is never overwritten
+    if (pull := git("pull", "-q", "--rebase", "--autostash")).returncode != 0:
+        warn(f"git pull in {repo} failed: {pull.stderr.strip()}")
+    page = repo / "src/content/docs/apps" / f"{name}.md"
+    if page.exists():
+        return ok(f"Docs page {page} already exists")
+    # Apps are served next to the docs site: docs.<domain> -> <name>.<domain>
+    url = re.sub(r"//[^./]+\.", f"//{name}.", CONFIG["docs"]["url"].rstrip("/"), count=1) or "TODO"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(DOCS_STUB.format(name=name, port=port, url=url, host=SERVER_NAME or socket.gethostname().split(".")[0]))
+    git("add", str(page))
+    who = f"user.email=homie@{socket.gethostname()}"
+    if (commit := git("-c", "user.name=homie", "-c", who, "commit", "-q", "-m", f"docs: stub for {name}", "--", str(page))).returncode != 0:
+        return warn(f"git commit in {repo} failed: {commit.stderr.strip()}")
+    if (push := git("push", "-q")).returncode != 0:
+        return warn(f"git push in {repo} failed: {push.stderr.strip()}")
+    ok(f"Docs stub {page} pushed")
 
 
 def split(name, wanted):
