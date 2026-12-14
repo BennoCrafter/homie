@@ -339,3 +339,16 @@ class AuthTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChatContext(unittest.TestCase):
+    def test_context_reaches_the_prompt_but_not_the_conversation(self):
+        import chatserver
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chatserver, "CHAT_DIR", Path(folder)), \
+                mock.patch.object(chatserver.threading, "Thread") as thread:
+            chatserver.save_meta("abc123", title="", model="sonnet")
+            self.assertTrue(chatserver.send("abc123", "Why is the garage open?", [], "sonnet", "docs page Garage"))
+            prompt = thread.call_args.kwargs["args"][1][2]  # cmd = [claude, "-p", prompt, ...]
+            self.assertEqual(prompt, "(Context: docs page Garage)\n\nWhy is the garage open?")
+            self.assertEqual(chatserver.entries("abc123")[0][0]["text"], "Why is the garage open?")
+            chatserver.running.pop("abc123", None)

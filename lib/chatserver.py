@@ -100,7 +100,7 @@ def command(chat_id, prompt, model):
     return cmd
 
 
-def send(chat_id, text, images, model):
+def send(chat_id, text, images, model, context=""):
     """Start claude for a new message; False if it is still answering the last one."""
     if chat_id in running:
         return False
@@ -109,6 +109,8 @@ def send(chat_id, text, images, model):
     append(chat_id, {"role": "user", "text": text, "images": images, "at": int(time.time())})
     save_meta(chat_id, model=model, **({} if meta(chat_id).get("title") else {"title": text.strip()[:60] or "Image"}))
     prompt = text + "".join(f"\n\nPasted image (read it): {folder / name}" for name in images)
+    if context:  # where the user is asking from, e.g. the docs page they're reading; shown to Claude, not in the chat
+        prompt = f"(Context: {context})\n\n{prompt}"
     running[chat_id] = None  # taken before the thread starts, so a second send is refused
     threading.Thread(target=run, args=(chat_id, command(chat_id, prompt, model)), daemon=True).start()
     return True
@@ -207,10 +209,10 @@ class ChatHandler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "unknown endpoint"})
         if action == "send":
             body = self.body()
-            text, images, model = body.get("text"), body.get("images") or [], body.get("model")
-            if not isinstance(text, str) or not isinstance(images, list) or model not in MODELS:
-                return self.send_json(400, {"error": 'body must be {"text": str, "images": [names], "model": "opus|sonnet|haiku"}'})
-            if not send(chat_id, text, [str(name) for name in images], model):
+            text, images, model, context = body.get("text"), body.get("images") or [], body.get("model"), body.get("context") or ""
+            if not isinstance(text, str) or not isinstance(images, list) or model not in MODELS or not isinstance(context, str):
+                return self.send_json(400, {"error": 'body must be {"text": str, "images": [names], "model": "opus|sonnet|haiku", "context"?: str}'})
+            if not send(chat_id, text, [str(name) for name in images], model, context[:500]):
                 return self.send_json(409, {"error": "Claude is still answering"})
             return self.send_json(202, {"running": True})
         if action == "image":

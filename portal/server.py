@@ -31,7 +31,7 @@ shows login.html, which sets the password on the first visit (POST /api/auth/set
 logs in afterwards (POST /api/auth/login); POST /api/auth/logout ends the session.
 DATA_DIR/auth.json is never served.
 
-Chat (/admin#chat): GET and POST /api/chat/... go, after the password check, to
+Chat (/admin#chat, and the docs site through its own proxy): GET and POST /api/chat/... go, after the password check, to
 `homie chat-server` on the host (CHAT_URL), which runs Claude Code there. The portal
 adds the secret from DATA_DIR/chat-secret (written by the chat server, never served);
 DATA_DIR/chat/ (conversations, pasted images) is served only with a session.
