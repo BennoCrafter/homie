@@ -42,6 +42,8 @@ SYSTEM = (
     f"from {SRV_ROOT}. Use the homie skill for anything about apps, updates, backups, the portal or the server. "
     "You run without permission prompts: say what you are about to change before doing anything destructive. "
     "The user talks to you from the portal's /admin page; answer briefly, in the user's language."
+    + (f" The server's documentation is in {CONFIG['docs']['repo']} (pages under src/content/docs/): read the page "
+       "about what you work on first, and update it when you change how something is set up." if CONFIG["docs"]["repo"] else "")
 )
 
 running = {}  # chat id -> Popen of the claude process answering right now
