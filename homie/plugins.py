@@ -44,7 +44,10 @@ class Option:
             return int(n) if isinstance(d, int) else n
         if isinstance(d, list):
             items = value if isinstance(value, list) else str(value).replace("\n", ",").split(",")
-            return [s for s in (str(i).strip() for i in items) if s]
+            items = [s for s in (str(i).strip() for i in items) if s]
+            if self.choices and (wrong := [i for i in items if i not in {c for c, _ in self.choices}]):
+                raise ValueError(f"{self.label}: {', '.join(wrong)} not among the choices")
+            return items
         value = str(value).strip()
         if self.choices and value not in {c for c, _ in self.choices}:
             raise ValueError(f"{self.label}: {value!r} is not one of the choices")
@@ -80,6 +83,10 @@ BUILTINS = (
     "homie.core.sections",
     "homie.notify.pigeon",
     "homie.notify.homeassistant",
+    "homie.automations.triggers",
+    "homie.automations.actions.backups",
+    "homie.automations.actions.stacks",
+    "homie.automations.actions.basic",
 )
 _registry: dict[str, dict[str, type[Plugin]]] = {}
 _loaded = False

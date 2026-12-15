@@ -5,11 +5,52 @@ export type AuthState = {
   logged_in: boolean;
 };
 
+export type Automation = {
+  id?: string;
+  name: string;
+  enabled?: boolean;
+  trigger: Part;
+  action: Part;
+  outputs?: string[] | null;
+  notify_on?: "failure" | "always" | "never";
+  timeout_min?: number;
+  when: string;
+  running: number | null;
+  last: number | null;
+};
+
+export type AutomationIn = {
+  id?: string;
+  name: string;
+  enabled?: boolean;
+  trigger: Part;
+  action: Part;
+  outputs?: string[] | null;
+  notify_on?: "failure" | "always" | "never";
+  timeout_min?: number;
+};
+
+export type Backups = {
+  stacks: StackBackup[];
+  keep_days: number;
+  max_age_hours: number;
+  offsite_remote: string;
+  offsite_at: number | null;
+  timemachine: Record<string, unknown>;
+};
+
 export type Channel = {
   id?: string;
   type: string;
   name: string;
   options?: Record<string, unknown>;
+};
+
+export type Check = {
+  name: string;
+  ok: boolean;
+  detail: string;
+  hint: string;
 };
 
 export type Draft = {
@@ -54,6 +95,11 @@ export type OptionInfo = {
   placeholder: string;
 };
 
+export type Part = {
+  type: string;
+  options?: Record<string, unknown>;
+};
+
 export type Password = {
   password: string;
 };
@@ -77,6 +123,15 @@ export type Run = {
   ended: number | null;
   summary: string;
   output?: string;
+};
+
+export type Sample = {
+  at: number;
+  cpu: number;
+  memory: number;
+  disk: number;
+  rx: number;
+  tx: number;
 };
 
 export type Service = {
@@ -112,6 +167,13 @@ export type Stack = {
   running: number;
   updates: number;
   checked: number | null;
+};
+
+export type StackBackup = {
+  stack: string;
+  at: number | null;
+  files: number;
+  bytes: number;
 };
 
 export type StackSettings = {

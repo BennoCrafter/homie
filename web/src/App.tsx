@@ -6,7 +6,10 @@ import { ToastHost } from "./components/ui/toast";
 import { api, loginNeeded, setLoginNeeded } from "./lib/api";
 import { connect } from "./lib/live";
 import { path } from "./lib/router";
+import { AutomationsPage } from "./pages/Automations";
+import { BackupsPage } from "./pages/Backups";
 import { Dashboard } from "./pages/Dashboard";
+import { HostPage } from "./pages/Host";
 import { Login } from "./pages/Login";
 import { SettingsPage } from "./pages/Settings";
 import { StackPage } from "./pages/Stack";
@@ -55,6 +58,15 @@ export function App() {
             </Match>
             <Match when={page() === "/stacks"}>
               <StacksPage />
+            </Match>
+            <Match when={page() === "/automations"}>
+              <AutomationsPage />
+            </Match>
+            <Match when={page() === "/backups"}>
+              <BackupsPage />
+            </Match>
+            <Match when={page() === "/host"}>
+              <HostPage />
             </Match>
             <Match when={page() === "/settings"}>
               <SettingsPage />

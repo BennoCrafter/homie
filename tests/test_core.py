@@ -58,11 +58,11 @@ def test_live_snapshot_reaches_new_subscribers():
     live.publish("host", {"cpu": 1})
     live.publish("run:1", "transient")
 
-    async def first():
+    async def snapshot():
         agen = live.subscribe()
-        line = await agen.__anext__()
+        lines = [await agen.__anext__() for _ in range(len(live._latest))]
         await agen.aclose()
-        return line
+        return "".join(lines)
 
-    line = asyncio.run(first())
-    assert '"topic":"host"' in line and "transient" not in line
+    lines = asyncio.run(snapshot())
+    assert '"topic":"host"' in lines and "transient" not in lines

@@ -55,6 +55,11 @@ def load() -> dict:
     return {"sections": {}, "channels": [], "automations": [], "stacks": {}, "links": [], "appearance": {}, **s}
 
 
+def stored(key: str) -> bool:
+    """Is the key in settings.json at all (not just a default)?"""
+    return key in _read(paths.SETTINGS)
+
+
 def secrets() -> dict:
     return _read(paths.SECRETS)
 

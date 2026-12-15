@@ -3,11 +3,12 @@ HOMIE_ROOT elsewhere before anything reads it."""
 
 import typer
 
-from homie.cli import config, serve, stack
+from homie.cli import auto, config, serve, stack
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Your Mac home server's buddy.")
 app.command()(serve.serve)
 app.add_typer(stack.app, name="stack")
+app.add_typer(auto.app, name="auto")
 app.add_typer(config.app, name="config")
 
 

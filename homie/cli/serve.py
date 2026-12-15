@@ -16,14 +16,15 @@ def serve(
     import uvicorn
 
     from homie.api.app import create_app
+    from homie.automations import engine
     from homie.core import docker, paths, settings
-    from homie.host import stats
+    from homie.host import health, stats
     from homie.stacks import actions
 
     if demo:  # compose files for the fake stacks, so they are found like real ones
         for stack in docker.Fake.STACKS:
             (paths.APPS / stack).mkdir(parents=True, exist_ok=True)
             (paths.APPS / stack / "compose.yml").write_text("# demo\n")
-    workers = [stats.demo_sampler if demo else stats.sampler, actions.watch]
+    workers = [stats.demo_sampler if demo else stats.sampler, actions.watch, engine.scheduler, health.monitor]
     print(f"homie: ~/srv is {os.environ.get('HOMIE_ROOT', '~/srv')}")
     uvicorn.run(create_app(workers), host=host, port=port or settings.section("server")["port"], log_level="warning")

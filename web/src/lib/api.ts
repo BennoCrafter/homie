@@ -41,6 +41,16 @@ export const api = {
   saveStack: (stack: string, s: S.StackSettings) => put<S.Stack[]>(`/stacks/${stack}/settings`, s),
   logsUrl: (target: string, tail = 300) => `/api/stacks/${target}/logs?tail=${tail}`,
   run: (id: number) => call<S.Run>(`/runs/${id}`),
+  stopRun: (id: number) => post(`/runs/${id}/stop`),
+
+  automations: () => call<S.Automation[]>("/automations"),
+  saveAutomation: (a: S.AutomationIn) => put<S.Automation[]>("/automations", a),
+  deleteAutomation: (id: string) => call<S.Automation[]>(`/automations/${id}`, "DELETE"),
+  runAutomation: (id: string, dry = false) => post(`/automations/${id}/run${dry ? "?dry=true" : ""}`),
+
+  checks: () => call<S.Check[]>("/host/checks"),
+  history: (hours: number) => call<S.Sample[]>(`/host/history?hours=${hours}`),
+  backups: () => call<S.Backups>("/backups"),
 };
 
 export type Action = "start" | "stop" | "restart" | "update" | "down";

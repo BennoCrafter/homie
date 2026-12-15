@@ -34,6 +34,31 @@ function OptionField(props: { option: OptionInfo; values: Values; onChange: (key
         {o.label}
       </Switch>
     );
+  if (Array.isArray(o.default) && o.choices.length)
+    return (
+      <fieldset>
+        <legend class="mb-1.5 text-[13px] font-semibold">{o.label}</legend>
+        <div class="grid gap-1 sm:grid-cols-2">
+          <For each={o.choices}>
+            {([v, l]) => (
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  class="accent-[var(--primary)]"
+                  checked={((value() as string[]) ?? []).includes(v)}
+                  onChange={(e) => {
+                    const now = ((value() as string[]) ?? []).filter((x) => x !== v);
+                    props.onChange(o.key, e.currentTarget.checked ? [...now, v] : now);
+                  }}
+                />
+                {l}
+              </label>
+            )}
+          </For>
+        </div>
+        {hint()}
+      </fieldset>
+    );
   if (o.choices.length)
     return (
       <div>
