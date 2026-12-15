@@ -1,0 +1,36 @@
+// Calls to homie's API. The shapes come from the server's models: lib/schema.ts (`pnpm gen`).
+import { createSignal } from "solid-js";
+import type * as S from "./schema";
+
+export type * from "./schema";
+
+/** True once the API answered 401: the app then shows the login page. */
+export const [loginNeeded, setLoginNeeded] = createSignal(false);
+
+async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const r = await fetch(`/api${path}`, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 401 && !path.startsWith("/auth")) setLoginNeeded(true);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : r.statusText);
+  return data as T;
+}
+
+const put = <T>(path: string, body: unknown) => call<T>(path, "PUT", body);
+const post = <T>(path: string, body: unknown = {}) => call<T>(path, "POST", body);
+
+export const api = {
+  auth: () => call<S.AuthState>("/auth"),
+  setup: (password: string) => post<S.AuthState>("/auth/setup", { password }),
+  login: (password: string) => post<S.AuthState>("/auth/login", { password }),
+  logout: () => post<S.AuthState>("/auth/logout"),
+
+  settings: () => call<S.SettingsView>("/settings"),
+  saveSection: (name: string, values: Record<string, unknown>) => put<S.SettingsView>(`/settings/sections/${name}`, values),
+  saveChannels: (channels: S.Channel[]) => put<S.SettingsView>("/settings/channels", channels),
+  saveAppearance: (appearance: Record<string, unknown>) => put<S.SettingsView>("/settings/appearance", appearance),
+  test: (draft: S.Draft) => post<{ message: string }>("/settings/test", draft),
+};

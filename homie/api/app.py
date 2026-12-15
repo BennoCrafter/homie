@@ -1,0 +1,61 @@
+"""The FastAPI app: /api/* plus the built UI. Every /api route needs a session except auth and webhooks."""
+
+import threading
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from homie.api import auth
+from homie.api.routes import auth as auth_routes
+from homie.api.routes import live as live_routes
+from homie.api.routes import settings as settings_routes
+from homie.core import paths
+
+OPEN = ("/api/auth", "/api/hooks/", "/api/health")
+
+
+def create_app(workers: list | None = None) -> FastAPI:
+    """`workers`: functions taking a stop Event, each run in its own thread while the app runs."""
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        stop = threading.Event()
+        threads = [threading.Thread(target=w, args=(stop,), daemon=True, name=w.__name__) for w in workers or []]
+        for t in threads:
+            t.start()
+        yield
+        stop.set()
+
+    app = FastAPI(title="homie", version=paths.VERSION, lifespan=lifespan)
+
+    @app.middleware("http")
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api/") and not path.startswith(OPEN) and not auth.valid(request.cookies.get(auth.COOKIE)):
+            return JSONResponse({"detail": "Log in first"}, status_code=401)
+        return await call_next(request)
+
+    @app.exception_handler(ValueError)
+    async def bad_input(_: Request, error: ValueError):
+        return JSONResponse({"detail": str(error)}, status_code=400)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"ok": True, "version": paths.VERSION}
+
+    for module in (auth_routes, settings_routes, live_routes):
+        app.include_router(module.router, prefix="/api")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def ui(path: str):
+        """The built UI; unknown paths get index.html so the browser's router handles them."""
+        file = (paths.WEB / path).resolve()
+        if path and file.is_file() and file.is_relative_to(paths.WEB.resolve()):
+            return FileResponse(file)
+        index = paths.WEB / "index.html"
+        if not index.is_file():
+            return JSONResponse({"detail": "UI not built: run `pnpm build` in web/"}, status_code=404)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    return app

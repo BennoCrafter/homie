@@ -1,0 +1,31 @@
+{
+  "name": "homie-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "gen": "cd .. && uv run python -m homie.api.schema > web/src/lib/schema.ts",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@kobalte/core": "2.1.0",
+    "@solidjs/web": "2.0.5",
+    "solid-js": "2.0.5"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.17",
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@playwright/test": "1.65.2",
+    "@solidjs/babel-plugin": "^2.0.4",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

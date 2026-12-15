@@ -1,0 +1,158 @@
+@import "tailwindcss";
+@import "@fontsource-variable/nunito";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* ---------- colours: light by default, dark by system or by Settings → Appearance ---------- */
+
+:root {
+  --bg: #f5f5f2;
+  --panel: #ffffff;
+  --fg: #1c1c1a;
+  --primary: #3f5bd8;
+  --on-primary: #ffffff;
+  --danger: #c2410c;
+  --ok: #15803d;
+  --warn: #a16207;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131417;
+    --panel: #1b1c20;
+    --fg: #ececea;
+    --primary: #7b91ff;
+    --on-primary: #10121a;
+    --danger: #fb923c;
+    --ok: #4ade80;
+    --warn: #facc15;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.3);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #131417;
+  --panel: #1b1c20;
+  --fg: #ececea;
+  --primary: #7b91ff;
+  --on-primary: #10121a;
+  --danger: #fb923c;
+  --ok: #4ade80;
+  --warn: #facc15;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.3);
+}
+
+:root {
+  --muted: color-mix(in oklab, var(--fg) 55%, var(--bg));
+  --line: color-mix(in oklab, var(--fg) 10%, var(--bg));
+  --hover: color-mix(in oklab, var(--fg) 5%, var(--panel));
+  --primary-soft: color-mix(in oklab, var(--primary) 14%, var(--panel));
+  --ok-soft: color-mix(in oklab, var(--ok) 14%, var(--panel));
+  --warn-soft: color-mix(in oklab, var(--warn) 16%, var(--panel));
+  --danger-soft: color-mix(in oklab, var(--danger) 14%, var(--panel));
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-panel: var(--panel);
+  --color-surface: var(--panel);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-hover: var(--hover);
+  --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --font-sans: "Nunito Variable", ui-rounded, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --shadow-card: var(--shadow);
+}
+
+/* ---------- base ---------- */
+
+html {
+  scrollbar-color: var(--line) transparent;
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--primary-soft);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+.surface {
+  background: var(--panel);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+/* ---------- motion ---------- */
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; scale: 0.96; translate: 0 4px; } }
+@keyframes pop-out { to { opacity: 0; scale: 0.97; } }
+@keyframes sheet-in { from { translate: 100% 0; } }
+@keyframes sheet-out { to { translate: 100% 0; } }
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+
+.pulse {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* Kobalte marks open/closing parts with data-expanded / data-closed and waits for the exit animation */
+.anim-pop[data-expanded] { animation: pop-in 0.16s ease-out; }
+.anim-pop[data-closed] { animation: pop-out 0.12s ease-in; }
+.anim-fade[data-expanded] { animation: fade-in 0.16s ease-out; }
+.anim-fade[data-closed] { animation: fade-out 0.14s ease-in; }
+.anim-sheet[data-expanded] { animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.anim-sheet[data-closed] { animation: sheet-out 0.18s ease-in; }
+
+.toast[data-opened] { animation: fade-in 0.15s ease-out; }
+.toast[data-closed],
+.toast[data-swipe="end"] { animation: fade-out 0.15s ease-in forwards; }
+.toast[data-swipe="move"] { translate: var(--kb-toast-swipe-move-x) 0; }
+.toast[data-swipe="cancel"] { translate: 0 0; transition: translate 0.2s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

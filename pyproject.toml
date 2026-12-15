@@ -1,0 +1,41 @@
+[project]
+name = "homie"
+dynamic = ["version"]
+description = "Your Mac home server's buddy: compose stacks, automations, backups and a portal"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "typer>=0.15",
+  "claude-agent-sdk>=0.1",
+]
+
+[project.scripts]
+homie = "homie.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.28", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "VERSION"
+pattern = "(?P<version>.+)"
+
+[tool.hatch.build.targets.wheel]
+packages = ["homie"]
+artifacts = ["homie/web"]  # the built UI (web/ builds into it), gitignored
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+exclude = ["web", "lib", "bin", "portal", "steps", "setup.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
