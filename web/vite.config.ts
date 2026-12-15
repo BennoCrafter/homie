@@ -7,5 +7,5 @@ export default defineConfig({
   plugins: [solid(), tailwindcss()],
   server: { host: true, proxy: { "/api": `http://localhost:${process.env.PORT || 8000}` } },
   build: { target: "es2022", outDir: "../homie/web", emptyOutDir: true },
-  test: { environment: "node" },
+  test: { environment: "node", include: ["src/**/*.test.ts"] }, // e2e/ is Playwright
 });
