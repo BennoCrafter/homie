@@ -1,9 +1,9 @@
 import { Switch as K } from "@kobalte/core/switch";
 import type { JSX } from "@solidjs/web";
 
-export function Switch(props: { checked: boolean; onChange: (checked: boolean) => void; children: JSX.Element; hint?: string }) {
+export function Switch(props: { checked: boolean; onChange: (checked: boolean) => void; children: JSX.Element; hint?: string; disabled?: boolean }) {
   return (
-    <K class="flex items-center justify-between gap-4 py-1.5" checked={props.checked} onChange={props.onChange}>
+    <K class="flex items-center justify-between gap-4 py-1.5" checked={props.checked} onChange={props.onChange} disabled={props.disabled}>
       <div>
         <K.Label class="text-sm">{props.children}</K.Label>
         {props.hint && <K.Description class="text-xs text-muted">{props.hint}</K.Description>}

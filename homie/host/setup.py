@@ -1,4 +1,4 @@
-"""`homie host setup`: make this Mac a home server. Every step is safe to run again."""
+"""`homie setup`: make this Mac a home server. Every step is safe to run again."""
 
 import os
 import re
@@ -15,6 +15,9 @@ AGENTS = Path.home() / "Library/LaunchAgents"
 LOGS = Path.home() / "Library/Logs"
 OLD_AGENTS = ("com.homie.daemon", "com.homie.chat-server", "com.homie.ha-vm-create")  # homie before 1.0
 SCRIPTS = paths.PACKAGE / "host" / "scripts"
+CASKS = ("orbstack",)  # Docker
+FORMULAS = ("uv", "rclone", "socat")  # homie runs on uv; rclone: offsite copies; socat: the Zigbee bridge
+DISPLAY_SLEEP_MIN = 15  # the Mac never sleeps; its screen does
 
 
 def stable(path: Path) -> Path:
@@ -27,14 +30,13 @@ def sudo(*argv: str) -> bool:
     return subprocess.run(["sudo", *argv]).returncode == 0
 
 
-def homebrew(say: Callable[[str], None]) -> None:
-    mac = settings.section("mac")
+def homebrew(say: Callable[[str], None], **_) -> None:
     if not shutil.which("brew"):
         raise RuntimeError("Homebrew is missing: https://brew.sh")
     listed = set(subprocess.run(["brew", "list", "-1"], capture_output=True, text=True).stdout.split())
-    for kind, names in (("--cask", mac["casks"]), ("--formula", mac["formulas"])):
+    for kind, names in (("--cask", CASKS), ("--formula", FORMULAS)):
         for name in names:
-            if name.split("/")[-1] in listed:
+            if name in listed:
                 say(f"{name}: installed")
             elif subprocess.run(["brew", "install", kind, name]).returncode == 0:
                 say(f"{name}: installed now")
@@ -42,8 +44,7 @@ def homebrew(say: Callable[[str], None]) -> None:
                 say(f"! {name}: brew install failed")
 
 
-def power(say: Callable[[str], None]) -> None:
-    minutes = str(settings.section("mac")["display_sleep_min"])
+def power(say: Callable[[str], None], **_) -> None:
     sudo(
         "pmset",
         "-a",
@@ -52,7 +53,7 @@ def power(say: Callable[[str], None]) -> None:
         "disksleep",
         "0",
         "displaysleep",
-        minutes,
+        str(DISPLAY_SLEEP_MIN),
         "powernap",
         "0",
         "womp",
@@ -63,10 +64,10 @@ def power(say: Callable[[str], None]) -> None:
         "1",
     )
     subprocess.run(["sudo", "systemsetup", "-setrestartfreeze", "on"], capture_output=True)
-    say(f"never sleeps, display sleep {minutes} min, wake-on-LAN, restarts after a power failure")
+    say(f"never sleeps, display sleep {DISPLAY_SLEEP_MIN} min, wake-on-LAN, restarts after a power failure")
 
 
-def hostname(say: Callable[[str], None]) -> None:
+def hostname(say: Callable[[str], None], **_) -> None:
     name = settings.section("server")["name"]
     current = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
     if not name or name == current:
@@ -76,7 +77,7 @@ def hostname(say: Callable[[str], None]) -> None:
     say(f"reachable as {name}.local")
 
 
-def ssh(say: Callable[[str], None]) -> None:
+def ssh(say: Callable[[str], None], **_) -> None:
     def on() -> bool:
         try:
             with socket.create_connection(("localhost", 22), timeout=1):
@@ -89,6 +90,18 @@ def ssh(say: Callable[[str], None]) -> None:
     subprocess.run(["sudo", "systemsetup", "-setremotelogin", "on"], capture_output=True)
     time.sleep(1)
     say("on" if on() else "! macOS blocked it: System Settings › General › Sharing › Remote Login")
+
+
+def folders(say: Callable[[str], None], **_) -> None:
+    """~/srv, its git repo and the built-in automations."""
+    from homie.automations import engine
+    from homie.core import gitops
+
+    for folder in (paths.APPS, paths.DATA, paths.BACKUPS, paths.AUTOMATIONS):
+        folder.mkdir(parents=True, exist_ok=True)
+    gitops.ensure_repo()
+    engine.ensure_defaults()
+    say(f"{paths.SRV}: stacks go in apps/<name>/compose.yml (or `homie stack new <name> <port>`)")
 
 
 def agent(name: str, argv: list[str], keep_alive: bool = True) -> None:
@@ -128,8 +141,9 @@ def remove_agent(label: str) -> bool:
     return True
 
 
-def jobs(say: Callable[[str], None]) -> None:
-    """homie serve at login, restarted when it stops. Agents of older homie versions go."""
+def jobs(say: Callable[[str], None], homeassistant: bool = False) -> None:
+    """homie serve at login, restarted when it stops; with --homeassistant the HA VM and the Zigbee bridge too.
+    Without the flag HA agents that are there stay (they were set up on purpose)."""
     for old in OLD_AGENTS:
         if remove_agent(old):
             say(f"removed {old}")
@@ -138,26 +152,19 @@ def jobs(say: Callable[[str], None]) -> None:
     say(
         f"homie serve runs at login (log: ~/Library/Logs/homie-serve.log), portal on port {settings.section('server')['port']}"
     )
-    if settings.section("mac")["homeassistant"]:
+    if homeassistant:
         agent("ha-vm", [str(stable(SCRIPTS / "ha-vm")), "start"], keep_alive=False)
         agent("zigbee-bridge", [str(stable(SCRIPTS / "zigbee-bridge"))])
-        say("Home Assistant VM starts at login, Zigbee bridge on :6638")
-    else:
-        for label in ("com.homie.ha-vm", "com.homie.zigbee-bridge"):
-            remove_agent(label)
+        say(
+            "Home Assistant VM starts at login, Zigbee bridge on :6638 (new Mac: run `ha-vm create` once at the screen)"
+        )
 
 
-def folders(say: Callable[[str], None]) -> None:
-    from homie.cli.init import init
-
-    init()
-
-
-STEPS: dict[str, tuple[str, Callable[[Callable[[str], None]], None]]] = {
-    "homebrew": ("Homebrew apps and tools from Settings → This Mac", homebrew),
-    "power": ("Never sleep, wake-on-LAN, restart after power failure", power),
-    "hostname": ("Hostname from Settings → Server → Name", hostname),
+STEPS: dict[str, tuple[str, Callable[..., None]]] = {
+    "homebrew": (f"Homebrew: {', '.join(CASKS + FORMULAS)}", homebrew),
+    "power": ("Never sleep, wake-on-LAN, restart after a power failure", power),
+    "hostname": ("Hostname from Settings → Advanced → Name", hostname),
     "ssh": ("Remote Login (SSH)", ssh),
     "folders": ("~/srv, its git repo and the built-in automations", folders),
-    "jobs": ("homie serve as a login agent (and the HA VM if turned on)", jobs),
+    "jobs": ("homie serve as a login agent (--homeassistant: the HA VM too)", jobs),
 }

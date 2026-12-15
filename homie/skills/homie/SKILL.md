@@ -27,6 +27,7 @@ homie stack ls | up | stop | restart | update | check [stack[/service]] | logs <
 homie auto ls | run <name> [--dry] | new <name>
 homie config get | set section.option value
 homie host doctor
+homie setup [step]     # the Mac: Homebrew apps, power, hostname, SSH, the homie agent
 ```
 
 - New app: `homie stack new <name> <port>` writes a compose file from a template (and a Caddy route and docs page when

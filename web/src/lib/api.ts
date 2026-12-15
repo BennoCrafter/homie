@@ -13,7 +13,7 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (r.status === 401 && !path.startsWith("/auth")) setLoginNeeded(true);
+  if (r.status === 401 && !path.startsWith("/auth")) setLoginNeeded(true); // a session that ran out: log in again
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : r.statusText);
   return data as T;
@@ -24,8 +24,13 @@ const post = <T>(path: string, body: unknown = {}) => call<T>(path, "POST", body
 
 export const api = {
   auth: () => call<S.AuthState>("/auth"),
-  setup: (password: string) => post<S.AuthState>("/auth/setup", { password }),
-  login: (password: string) => post<S.AuthState>("/auth/login", { password }),
+  setup: (name: string, password: string) => post<S.AuthState>("/auth/setup", { name, password }),
+  login: (name: string, password: string) => post<S.AuthState>("/auth/login", { name, password }),
+  dashboard: () => call<S.Dashboard>("/dashboard"),
+  users: () => call<S.User[]>("/users"),
+  saveUser: (u: S.UserIn) => put<S.User[]>("/users", u),
+  deleteUser: (name: string) => call<S.User[]>(`/users/${name}`, "DELETE"),
+  restartMac: () => post("/host/restart"),
   logout: () => post<S.AuthState>("/auth/logout"),
 
   settings: () => call<S.SettingsView>("/settings"),

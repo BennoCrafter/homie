@@ -39,7 +39,7 @@ def test_api_needs_login():
     anon = TestClient(create_app())
     assert anon.get("/api/settings").status_code == 401
     assert anon.get("/api/auth").status_code == 200
-    assert anon.post("/api/auth/login", json={"password": "wrong one"}).status_code in (401, 409)
+    assert anon.post("/api/auth/login", json={"name": "admin", "password": "wrong one"}).status_code == 401
 
 
 def test_settings_api_roundtrip(client):

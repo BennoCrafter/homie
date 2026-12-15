@@ -8,6 +8,7 @@ from homie import plugins
 from homie.core import settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+dashboard_router = APIRouter(tags=["settings"])  # /api/dashboard, open to guests
 
 
 class Channel(BaseModel):
@@ -147,3 +148,21 @@ def test(draft: Draft) -> dict[str, str]:
         | {k: v for k, v in plugins.clean(cls, draft.values).items() if v != "" or k not in stored}
     )
     return {"message": cls(values).test()}
+
+
+class Dashboard(BaseModel):
+    """What a guest sees besides the stacks: the heading and the extra links."""
+
+    name: str
+    appearance: dict[str, Any]
+    links: list[DashboardLink]
+
+
+@dashboard_router.get("/dashboard")
+def dashboard() -> Dashboard:
+    s = settings.load()
+    return Dashboard(
+        name=settings.section("server")["name"],
+        appearance=s["appearance"],
+        links=[DashboardLink(**x) for x in s["links"]],
+    )

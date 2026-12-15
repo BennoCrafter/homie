@@ -1,6 +1,6 @@
 // A small Markdown renderer for chat answers: code blocks, inline code, headings, lists, bold, italic and http(s)
 // links. Everything is escaped first and only these tags are added, so no HTML from the text gets through.
-// shortcut: no tables or nested lists; use a real library if answers need them.
+// Tables (| a | b | with a |---| line) too. shortcut: no nested lists; use a real library if answers need them.
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -25,8 +25,20 @@ export function markdown(text: string): string {
     if (list) html += `</${list}>`;
     list = null;
   };
-  for (const line of text.split("\n")) {
+  const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     let match: RegExpMatchArray | null;
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? "")) {
+      flush();
+      html += `<table><thead><tr>${cells(line).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>`;
+      i += 2;
+      while (i < lines.length && /^\s*\|/.test(lines[i])) html += `<tr>${cells(lines[i++]).map((c) => `<td>${c}</td>`).join("")}</tr>`;
+      i--;
+      html += "</tbody></table>";
+      continue;
+    }
     if ((match = line.match(/^\u0000\d+\u0000$/))) {
       flush();
       html += line;

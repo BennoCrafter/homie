@@ -156,3 +156,43 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- page and card motion (calm and quick; off with Reduce motion, see above) ---------- */
+
+@keyframes page-in { from { opacity: 0; translate: 0 6px; } }
+
+.page-in {
+  animation: page-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* a card you can open: lifts on hover, an arrow slides in, presses down on click */
+.tile {
+  transition: translate 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s, border-color 0.18s;
+}
+.tile:hover {
+  translate: 0 -2px;
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.06), 0 14px 32px rgb(0 0 0 / 0.1);
+}
+.tile:active {
+  translate: 0 0;
+  scale: 0.985;
+  transition-duration: 0.08s;
+}
+.tile .tile-arrow {
+  opacity: 0;
+  translate: -4px 0;
+  transition: opacity 0.18s, translate 0.18s;
+}
+.tile:hover .tile-arrow,
+.tile:focus-within .tile-arrow {
+  opacity: 1;
+  translate: 0 0;
+}
+.tile.is-first {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+}
+
+@keyframes dot-ping { 0% { box-shadow: 0 0 0 0 currentColor; } 100% { box-shadow: 0 0 0 6px transparent; } }
+.dot-ping { animation: dot-ping 1.2s ease-out; }

@@ -8,7 +8,7 @@ then each change. Topics: "host" (stats), "stacks" (containers and updates), "ru
 import asyncio
 import json
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 _lock = threading.Lock()
@@ -36,8 +36,8 @@ def watching() -> int:
     return len(_subscribers)
 
 
-async def subscribe() -> AsyncIterator[str]:
-    """SSE lines: the current state of every topic, then changes as they happen."""
+async def subscribe(allowed: Callable[[str], bool] = lambda topic: True) -> AsyncIterator[str]:
+    """SSE lines: the current state of every topic this viewer may see, then changes as they happen."""
     queue: asyncio.Queue = asyncio.Queue()
     me = (asyncio.get_running_loop(), queue)
     with _lock:
@@ -45,11 +45,13 @@ async def subscribe() -> AsyncIterator[str]:
         snapshot = list(_latest.items())
     try:
         for topic, data in snapshot:
-            yield _event(topic, data)
+            if allowed(topic):
+                yield _event(topic, data)
         while True:
             try:
                 topic, data = await asyncio.wait_for(queue.get(), timeout=15)
-                yield _event(topic, data)
+                if allowed(topic):
+                    yield _event(topic, data)
             except TimeoutError:
                 yield ": ping\n\n"  # keeps proxies from closing an idle stream
     finally:

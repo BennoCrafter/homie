@@ -78,3 +78,15 @@ def backups() -> Backups:
         offsite_at=db.get("offsite", {}).get("at"),
         timemachine=timemachine.info(),
     )
+
+
+@router.post("/host/restart")
+def restart() -> dict[str, bool]:
+    """Restart the Mac (admins only). macOS asks apps to quit first; homie comes back at login."""
+    import subprocess
+    import threading
+
+    threading.Timer(
+        2, lambda: subprocess.Popen(["osascript", "-e", 'tell application "System Events" to restart'])
+    ).start()
+    return {"restarting": True}

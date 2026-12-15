@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { ago, bytes } from "../lib/format";
 import { load } from "../lib/load";
 import { link } from "../lib/router";
+import { isAdmin } from "../state/me";
 
 type Destination = { name: string; mounted: boolean; lastBackup: number | null; bytesUsed?: number; bytesAvailable?: number };
 
@@ -36,7 +37,7 @@ export function BackupsPage() {
               <h2 class="font-bold">App backups</h2>
               <p class="text-sm text-muted">apps/&lt;stack&gt;/backup.sh into ~/srv/backups, kept {b()!.keep_days} days.</p>
             </div>
-            <Button onClick={() => runAction("backup")}><Icon name="play" class="size-3" /> Run now</Button>
+            <Button class={isAdmin() ? "" : "hidden"} onClick={() => runAction("backup")}><Icon name="play" class="size-3" /> Run now</Button>
           </div>
           <Show when={b()!.stacks.length} fallback={<p class="text-sm text-muted">No stack has a backup.sh yet.</p>}>
             <div class="divide-y divide-line">
@@ -60,7 +61,7 @@ export function BackupsPage() {
               {b()!.offsite_remote ? `${b()!.offsite_remote} · ${b()!.offsite_at ? `synced ${ago(b()!.offsite_at!)}` : "never synced"}` : "Off: set a remote in Settings → Backups."}
             </p>
           </div>
-          <Show when={b()!.offsite_remote}>
+          <Show when={b()!.offsite_remote && isAdmin()}>
             <Button onClick={() => runAction("offsite")}><Icon name="play" class="size-3" /> Run now</Button>
           </Show>
         </section>
@@ -72,7 +73,7 @@ export function BackupsPage() {
                 {tm()?.destinations.length ? `The whole Mac, ${tm()!.schedule}${tm()!.running ? ` · backing up${tm()!.percent != null ? ` ${tm()!.percent}%` : ""}` : ""}` : "No disk set: homie host timemachine"}
               </p>
             </div>
-            <Show when={tm()?.destinations.length && !tm()?.running}>
+            <Show when={tm()?.destinations.length && !tm()?.running && isAdmin()}>
               <Button onClick={() => runAction("timemachine")}><Icon name="play" class="size-3" /> Back up now</Button>
             </Show>
           </div>

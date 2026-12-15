@@ -3,34 +3,6 @@ import typer
 app = typer.Typer(no_args_is_help=True, help="This Mac: health, stats, Time Machine.")
 
 
-@app.command()
-def setup(
-    step: str = typer.Argument("", help="One step; default: all"),
-    list_: bool = typer.Option(False, "--list", help="Show the steps"),
-) -> None:
-    """Make this Mac a home server: apps, power, hostname, SSH, ~/srv, the homie agent. Safe to run again."""
-    from homie.host import setup as s
-
-    if list_:
-        for name, (desc, _) in s.STEPS.items():
-            print(f"  {name:<10} {desc}")
-        return
-    if step and step not in s.STEPS:
-        raise typer.Exit(f"No step {step!r}; see homie host setup --list")
-    if any(n in ("power", "hostname", "ssh") for n in ([step] if step else s.STEPS)):
-        import subprocess
-
-        subprocess.run(["sudo", "-v"], check=True)  # ask for the password once, up front
-    for name, (desc, fn) in s.STEPS.items():
-        if step and name != step:
-            continue
-        print(f"\033[34m==>\033[0m {desc}")
-        try:
-            fn(lambda text: print(f"  {text}"))
-        except Exception as error:  # one failing step must not stop the others
-            print(f"  \033[31m! {error}\033[0m")
-
-
 @app.command("self-update")
 def self_update() -> None:
     """brew upgrade homie, then restart homie serve."""

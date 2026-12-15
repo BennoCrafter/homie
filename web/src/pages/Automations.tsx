@@ -13,6 +13,7 @@ import { toast } from "../components/ui/toast";
 import { api, type Automation, type CodeFile } from "../lib/api";
 import { ago } from "../lib/format";
 import { live } from "../lib/live";
+import { isAdmin } from "../state/me";
 import { loadSettings, pluginsOf } from "../state/settings";
 
 export function AutomationsPage() {
@@ -58,9 +59,11 @@ export function AutomationsPage() {
           <h1 class="text-2xl font-extrabold tracking-tight">Automations</h1>
           <p class="text-sm text-muted">When something should happen, what it does, and who hears about it.</p>
         </div>
-        <Button variant="primary" onClick={() => setEditing("new")}>
-          <Icon name="plus" class="size-3.5" /> New automation
-        </Button>
+        <Show when={isAdmin()}>
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            <Icon name="plus" class="size-3.5" /> New automation
+          </Button>
+        </Show>
       </div>
       <Show when={list()} fallback={<div class="card h-40 pulse" />}>
         <div class="card divide-y divide-line overflow-hidden">
@@ -70,13 +73,14 @@ export function AutomationsPage() {
               return (
                 <div class={`flex items-center gap-3 px-4 py-3 ${a.enabled ? "" : "opacity-60"}`}>
                   <Switch
+                    disabled={!isAdmin()}
                     checked={a.enabled ?? true}
                     onChange={async (on) => setList(await api.saveAutomation({ ...a, enabled: on }))}
                     aria-label={`${a.name} on`}
                   >
                     <span class="sr-only">{a.name} on</span>
                   </Switch>
-                  <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setEditing(a)}>
+                  <button type="button" class="min-w-0 flex-1 cursor-pointer text-left disabled:cursor-default" disabled={!isAdmin()} onClick={() => setEditing(a)}>
                     <div class="font-semibold">{a.name}</div>
                     <div class="truncate text-xs text-muted">
                       {a.when} · {actionLabel(a.action.type)}
@@ -100,7 +104,7 @@ export function AutomationsPage() {
                   <Show
                     when={a.running}
                     fallback={
-                      <Button size="sm" onClick={() => run(a)} aria-label={`Run ${a.name} now`}>
+                      <Button size="sm" class={isAdmin() ? "" : "hidden"} onClick={() => run(a)} aria-label={`Run ${a.name} now`}>
                         <Icon name="play" class="size-3" /> Run
                       </Button>
                     }
@@ -109,6 +113,7 @@ export function AutomationsPage() {
                       <span class="spinner" /> Watch
                     </Button>
                   </Show>
+                  <Show when={isAdmin()}>
                   <Menu
                     label={`More for ${a.name}`}
                     items={[
@@ -125,12 +130,14 @@ export function AutomationsPage() {
                       },
                     ]}
                   />
+                  </Show>
                 </div>
               );
             }}
           </For>
         </div>
       </Show>
+      <Show when={isAdmin()}>
       <section class="card p-5">
         <div class="mb-3">
           <h2 class="font-bold">Your own actions</h2>
@@ -179,6 +186,7 @@ export function AutomationsPage() {
           </Button>
         </form>
       </section>
+      </Show>
       <Editor automation={editing()} onClose={() => setEditing(null)} onSaved={setList} />
       <CodeEditor
         name={editingCode()}

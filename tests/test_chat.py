@@ -67,12 +67,12 @@ class FakeClient:
 
 def test_a_turn_is_stored_and_streamed(monkeypatch):
     fake = FakeClient()
-    monkeypatch.setattr(session, "make_client", lambda chat_id, resume: fake)
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume, read_only=True: fake)
     seen = []
     monkeypatch.setattr(live, "publish", lambda topic, data: seen.append(data))
 
     async def go():
-        chat_id = session.new_chat("hi")
+        chat_id = session.new_chat("hi", "admin")
         await session.send(chat_id, "what runs?", [{"kind": "page", "id": "/stacks", "label": "Stacks"}])
         await session._open[chat_id].task
         return chat_id
@@ -90,10 +90,10 @@ def test_a_turn_is_stored_and_streamed(monkeypatch):
 
 def test_stop_interrupts_a_hanging_turn(monkeypatch):
     fake = FakeClient(hang=True)
-    monkeypatch.setattr(session, "make_client", lambda chat_id, resume: fake)
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume, read_only=True: fake)
 
     async def go():
-        chat_id = session.new_chat("hang")
+        chat_id = session.new_chat("hang", "admin")
         await session.send(chat_id, "do it", [])
         await asyncio.sleep(0.05)
         assert session.busy(chat_id)

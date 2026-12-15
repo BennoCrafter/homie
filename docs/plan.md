@@ -48,15 +48,15 @@ homie auto ls | run <name> [--dry] | new <name>
 homie notify test <channel>
 homie config get|set <key> [value]
 homie backup run|ls
-homie host setup|doctor|stats|timemachine|self-update
-homie init
+homie setup [step] [--homeassistant]
+homie host doctor|stats|timemachine|self-update
 ```
 
 ## Install
 
 Homebrew (decided 2026-12-15, replacing the nix plan: neither Mac has Nix and the setup is small). The release
 tarball is the Python package with the built UI and `uv.lock`; the formula depends on `uv`, and `bin/homie` runs
-`uv run --frozen` against that lock (one venv per version in ~/.local/share/homie). `homie host setup` applies the
+`uv run --frozen` against that lock (one venv per version in ~/.local/share/homie). `homie setup` applies the
 Mac's settings (Homebrew apps, power, hostname, SSH, ~/srv, the `homie serve` login agent, the HA VM if on);
 `homie host self-update` is `brew upgrade homie` plus a restart.
 

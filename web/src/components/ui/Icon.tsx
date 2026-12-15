@@ -47,6 +47,9 @@ const PATHS = {
   clock: () => <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   terminal: () => <><path d="m5 8 4 4-4 4" /><path d="M12 17h7" /></>,
   menu: () => <path d="M4 7h16M4 12h16M4 17h16" />,
+  arrow: () => <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
+  eye: () => <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  power: () => <><path d="M12 3v9" /><path d="M6.4 6.4a8 8 0 1 0 11.2 0" /></>,
 } satisfies Record<string, () => JSX.Element>;
 
 export type IconName = keyof typeof PATHS;

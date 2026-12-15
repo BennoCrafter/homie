@@ -10,9 +10,11 @@ than Settings → Chat → timeout is interrupted the same way.
 
 import asyncio
 import json
+import re
 import secrets
 import shutil
 import time
+from pathlib import Path
 from typing import Any
 
 from homie import live
@@ -35,8 +37,18 @@ def _entry(chat_id: str, entry: dict) -> None:
     live.publish(f"chat:{chat_id}", entry | {"n": n})  # n: the browser gets an entry by HTTP and live, keeps it once
 
 
-def chats() -> list[dict]:
-    return db.rows("SELECT id, title, updated FROM chats ORDER BY updated DESC LIMIT 100")
+_owners: dict[str, str] = {}
+
+
+def owner_of(chat_id: str) -> str:
+    if chat_id not in _owners:
+        r = db.rows("SELECT owner FROM chats WHERE id = ?", chat_id)
+        _owners[chat_id] = (r[0]["owner"] or "") if r else ""
+    return _owners[chat_id]
+
+
+def chats(owner: str) -> list[dict]:
+    return db.rows("SELECT id, title, updated FROM chats WHERE owner = ? ORDER BY updated DESC LIMIT 100", owner)
 
 
 def history(chat_id: str) -> list[dict]:
@@ -44,37 +56,68 @@ def history(chat_id: str) -> list[dict]:
     return [json.loads(r["entry"]) | {"n": r["id"]} for r in rows]
 
 
-def new_chat(title: str) -> str:
+def new_chat(title: str, owner: str) -> str:
     chat_id = secrets.token_hex(6)
-    db.run("INSERT INTO chats (id, title, updated) VALUES (?, ?, ?)", chat_id, title[:80], time.time())
+    db.run("INSERT INTO chats (id, title, updated, owner) VALUES (?, ?, ?, ?)", chat_id, title[:80], time.time(), owner)
+    _owners[chat_id] = owner
     return chat_id
 
 
 def delete_chat(chat_id: str) -> None:
+    _owners.pop(chat_id, None)
     db.run("DELETE FROM chat_messages WHERE chat = ?", chat_id)
     db.run("DELETE FROM chats WHERE id = ?", chat_id)
 
 
-def make_client(chat_id: str, resume: str | None):
-    """A connected-to-be Claude Code session for one chat (tests replace this)."""
-    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+READ_ONLY = (
+    "\nThis person is not an admin: you can look (the homie tools, and Read inside ~/srv) but not change anything. "
+    "If they ask for a change, say what an admin would need to do."
+)
+SECRET = re.compile(r"(^|/)(secrets\.json|\.env|[^/]*\.env|homie\.db[^/]*)$|/data/homie/|/vm/")
+
+
+def readable(path: str) -> bool:
+    """For the read-only chat: files in ~/srv, but no secrets, no .env files and not homie's database."""
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except (OSError, ValueError):
+        return False
+    return resolved.is_relative_to(paths.SRV.resolve()) and not SECRET.search(str(resolved))
+
+
+async def guard(hook_input: dict, tool_use_id: str | None, context: Any) -> dict:
+    """PreToolUse in the read-only chat: Read only where `readable` says."""
+    if readable(hook_input.get("tool_input", {}).get("file_path", "")):
+        return {}
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "Not readable in the read-only chat (secrets, .env, outside ~/srv).",
+        }
+    }
+
+
+def make_client(chat_id: str, resume: str | None, read_only: bool = True):
+    """A connected-to-be Claude Code session for one chat (tests replace this). Admins get every tool; everyone else
+    the read-only set: Read (guarded) and the homie tools that only look."""
+    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, HookMatcher
 
     from homie.chat import tools
 
     cfg = settings.section("chat")
+    system = SYSTEM.format(name=settings.section("server")["name"]) + (READ_ONLY if read_only else "")
     options = ClaudeAgentOptions(
         cwd=str(paths.SRV),
         model=cfg["model"],
         resume=resume,
-        permission_mode="bypassPermissions",
+        permission_mode="default" if read_only else "bypassPermissions",
+        tools=["Read"] if read_only else None,
+        hooks={"PreToolUse": [HookMatcher(matcher="Read", hooks=[guard])]} if read_only else None,
         include_partial_messages=True,
-        system_prompt={
-            "type": "preset",
-            "preset": "claude_code",
-            "append": SYSTEM.format(name=settings.section("server")["name"]),
-        },
-        mcp_servers={"homie": tools.server()},
-        allowed_tools=tools.ALLOWED,
+        system_prompt={"type": "preset", "preset": "claude_code", "append": system},
+        mcp_servers={"homie": tools.server(read_only)},
+        allowed_tools=[*tools.allowed(read_only), *(["Read"] if read_only else [])],
         setting_sources=["project"],  # ~/srv/.claude: the homie skills
         cli_path=shutil.which("claude"),  # this Mac's Claude Code login; None: the SDK's bundled one
     )
@@ -82,8 +125,9 @@ def make_client(chat_id: str, resume: str | None):
 
 
 class Chat:
-    def __init__(self, chat_id: str) -> None:
+    def __init__(self, chat_id: str, read_only: bool = True) -> None:
         self.id = chat_id
+        self.read_only = read_only
         self.client: Any = None
         self.task: asyncio.Task | None = None
         self.tool_started: float | None = None
@@ -96,7 +140,7 @@ class Chat:
     async def ensure(self) -> None:
         if self.client is None:
             rows = db.rows("SELECT session FROM chats WHERE id = ?", self.id)
-            self.client = make_client(self.id, rows[0]["session"] if rows else None)
+            self.client = make_client(self.id, rows[0]["session"] if rows else None, self.read_only)
             await self.client.connect()
 
     async def send(self, text: str) -> None:
@@ -218,8 +262,12 @@ def context_text(items: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
-async def send(chat_id: str, text: str, context: list[dict]) -> None:
-    chat = _open.setdefault(chat_id, Chat(chat_id))
+async def send(chat_id: str, text: str, context: list[dict], admin: bool = False) -> None:
+    chat = _open.get(chat_id)
+    if chat is None or chat.read_only == admin:  # first message, or the person's role changed: a fresh process
+        if chat:
+            await chat.close()
+        chat = _open[chat_id] = Chat(chat_id, read_only=not admin)
     if chat.busy:
         raise ValueError("Claude is still answering; stop it first")
     _entry(chat_id, {"kind": "user", "text": text, "context": [c.get("label", "") for c in context]})

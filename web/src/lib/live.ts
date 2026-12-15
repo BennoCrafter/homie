@@ -1,5 +1,5 @@
 // The one live stream (/api/live): the latest data per topic, kept in a store the whole UI reads from.
-import { createSignal, createStore } from "solid-js";
+import { createSignal, createStore, reconcile } from "solid-js";
 import type { Run, Stack } from "./schema";
 
 export type HostStats = {
@@ -38,7 +38,12 @@ export function connect() {
   source.onerror = () => setConnected(false); // EventSource reconnects by itself
   source.onmessage = (e) => {
     const { topic, data } = JSON.parse(e.data) as { topic: string; data: unknown };
-    if (!topic.includes(":")) setLive((s) => { s[topic] = data; });
+    // reconcile: unchanged stacks stay the same objects, so their tiles (and icons) aren't rebuilt on every update
+    if (!topic.includes(":"))
+      setLive((s) => {
+        if (Array.isArray(data) && Array.isArray(s[topic])) reconcile(data, topic === "stacks" ? "name" : "id")(s[topic] as object);
+        else s[topic] = data;
+      });
     for (const fn of listeners) fn(topic, data);
   };
 }

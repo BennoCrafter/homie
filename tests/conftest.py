@@ -15,8 +15,8 @@ def client() -> TestClient:
     c = TestClient(create_app())
     from homie.api import auth
 
-    if not auth.password_set():
-        c.post("/api/auth/setup", json={"password": "correct horse"})
+    if not auth.any_admin():
+        c.post("/api/auth/setup", json={"name": "admin", "password": "correct horse"})
     else:
-        c.post("/api/auth/login", json={"password": "correct horse"})
+        c.post("/api/auth/login", json={"name": "admin", "password": "correct horse"})
     return c

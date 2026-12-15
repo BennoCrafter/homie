@@ -22,7 +22,7 @@ export function Modal(props: {
         <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"} ${props.modal === false ? "pointer-events-none [&>*]:pointer-events-auto" : ""}`}>
           <Dialog.Content
             style={sheet() && props.width ? { width: `min(${props.width}px, 100vw)` } : undefined}
-            class={`surface flex flex-col border border-line shadow-card outline-none ${
+            class={`surface relative flex flex-col border border-line shadow-card outline-none ${
               sheet()
                 ? "anim-sheet h-full w-[min(440px,100vw)] border-y-0 border-r-0"
                 : "anim-pop max-h-[calc(100vh-2rem)] w-[min(560px,100%)] rounded-2xl"

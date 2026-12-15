@@ -1,6 +1,7 @@
-"""The FastAPI app: /api/* plus the built UI. Every /api route needs a session except auth and webhooks."""
+"""The FastAPI app: /api/* plus the built UI. Who may call what is decided in one place, `needed()` below."""
 
 import asyncio
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -16,10 +17,21 @@ from homie.api.routes import host as host_routes
 from homie.api.routes import live as live_routes
 from homie.api.routes import settings as settings_routes
 from homie.api.routes import stacks as stacks_routes
+from homie.api.routes import users as users_routes
 from homie.chat import session
 from homie.core import paths
 
-OPEN = ("/api/auth", "/api/hooks/", "/api/health")
+GUEST = ("/api/auth", "/api/hooks/", "/api/health", "/api/dashboard", "/api/chats", "/api/live")
+
+
+def needed(method: str, path: str) -> str:
+    """The least role a request needs: guests the dashboard and the (read-only) chat, users every other read, admins
+    every change and the user list."""
+    if path.startswith(GUEST) or (path == "/api/stacks" and method == "GET"):
+        return "guest"
+    if path.startswith("/api/users"):
+        return "admin"
+    return "user" if method in ("GET", "HEAD") else "admin"
 
 
 def create_app(workers: list | None = None) -> FastAPI:
@@ -40,11 +52,21 @@ def create_app(workers: list | None = None) -> FastAPI:
     app = FastAPI(title="homie", version=paths.VERSION, lifespan=lifespan)
 
     @app.middleware("http")
-    async def require_login(request: Request, call_next):
+    async def permissions(request: Request, call_next):
         path = request.url.path
-        if path.startswith("/api/") and not path.startswith(OPEN) and not auth.valid(request.cookies.get(auth.COOKIE)):
-            return JSONResponse({"detail": "Log in first"}, status_code=401)
-        return await call_next(request)
+        name, role = auth.who(request.cookies.get(auth.COOKIE))
+        guest_id = request.cookies.get(auth.GUEST_COOKIE) or secrets.token_hex(8)
+        request.state.user, request.state.role = name, role
+        request.state.owner = name or f"guest:{guest_id}"  # whose chats these are
+        if path.startswith("/api/") and not auth.at_least(role, needed(request.method, path)):
+            return JSONResponse(
+                {"detail": "Log in first" if role == "guest" else "Only an admin can do that"},
+                status_code=401 if role == "guest" else 403,
+            )
+        response = await call_next(request)
+        if not name and not request.cookies.get(auth.GUEST_COOKIE):
+            response.set_cookie(auth.GUEST_COOKIE, guest_id, max_age=365 * 86400, httponly=True, samesite="strict")
+        return response
 
     @app.exception_handler(ValueError)
     async def bad_input(_: Request, error: ValueError):
@@ -61,6 +83,7 @@ def create_app(workers: list | None = None) -> FastAPI:
             cached.update(checkedAt=int(time.time()), checks=h.checks())
         return {"ok": True, "version": paths.VERSION, **cached}
 
+    app.include_router(settings_routes.dashboard_router, prefix="/api")
     for module in (
         auth_routes,
         settings_routes,
@@ -68,6 +91,7 @@ def create_app(workers: list | None = None) -> FastAPI:
         automation_routes,
         host_routes,
         chat_routes,
+        users_routes,
         live_routes,
     ):
         app.include_router(module.router, prefix="/api")

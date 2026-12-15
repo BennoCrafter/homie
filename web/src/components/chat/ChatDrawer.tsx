@@ -3,14 +3,14 @@ import { createSignal, For, Match, onSettled, Show, Switch as Case } from "solid
 import { api, type ChatInfo } from "../../lib/api";
 import { ago } from "../../lib/format";
 import { markdown } from "../../lib/markdown";
-import { askAbout, busy, chatId, chatOpen, context, entries, openChat, sendMessage, setChatOpen, setContext, writing, type Entry } from "../../state/chat";
+import { askAbout, askHidden, busy, chatId, chatOpen, chatWidth, context, entries, openChat, sendMessage, setAskHidden, setChatOpen, setChatWidth, setContext, setEntries, writing, type Entry } from "../../state/chat";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { toast } from "../ui/toast";
 
-const PROSE =
-  "text-sm leading-relaxed [&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-hover [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_li]:ml-4 [&_ol]:list-decimal [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-hover [&_pre]:p-2.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_h3]:mt-2 [&_h3]:font-bold [&_h4]:font-bold";
+export const PROSE =
+  "text-sm leading-relaxed [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_table]:text-[13px] [&_th]:border-b [&_th]:border-line [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border-b [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-hover [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_li]:ml-4 [&_ol]:list-decimal [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-hover [&_pre]:p-2.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_h3]:mt-2 [&_h3]:font-bold [&_h4]:font-bold";
 
 export { askAbout };
 
@@ -34,10 +34,13 @@ export function ChatDrawer() {
     const t = text().trim();
     if (!t || busy()) return;
     setText("");
+    toEnd();
     try {
       await sendMessage(t);
       toEnd();
     } catch (e) {
+      setEntries((list) => list.filter((x) => !x.pending));
+      setText(t); // back in the box, to try again
       toast((e as Error).message, "error");
     }
   };
@@ -46,21 +49,41 @@ export function ChatDrawer() {
 
   return (
     <>
+      <Show when={!askHidden()}>
       <button
         type="button"
         onClick={() => setChatOpen(true)}
-        class="fixed right-5 bottom-5 z-30 flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-card hover:brightness-110"
+        class="fixed right-5 bottom-5 z-30 transition-transform hover:-translate-y-0.5 active:scale-95 flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-card hover:brightness-110"
         aria-label="Ask Claude (⌘K)"
       >
         <Icon name="sparkle" class="size-4" /> Ask
       </button>
-      <Modal open={chatOpen()} onOpenChange={setChatOpen} title={history() ? "Chats" : "Claude"} side="right" width={480} modal={false}>
+      </Show>
+      <Modal open={chatOpen()} onOpenChange={setChatOpen} title={history() ? "Chats" : "Claude"} side="right" width={chatWidth()} modal={false}>
+        {/* drag the left edge to resize */}
+        <div
+          class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize transition-colors hover:bg-primary/40"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            const move = (m: PointerEvent) => setChatWidth(window.innerWidth - m.clientX);
+            const up = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+          }}
+          aria-hidden="true"
+        />
         <div class="flex items-center gap-1 border-b border-line px-4 pb-2">
           <Button size="sm" variant="ghost" onClick={() => { setHistory(null); openChat(null); }}>
             <Icon name="plus" class="size-3.5" /> New
           </Button>
           <Button size="sm" variant="ghost" onClick={async () => setHistory(history() ? null : await api.chats())}>
             <Icon name="list" class="size-3.5" /> {history() ? "Back" : "History"}
+          </Button>
+          <Button size="sm" variant="ghost" class="ml-auto" onClick={() => setAskHidden(!askHidden())} title="⌘K opens the chat either way">
+            <Icon name="eye" class="size-3.5" /> {askHidden() ? "Show Ask button" : "Hide Ask button"}
           </Button>
         </div>
 
@@ -166,7 +189,7 @@ function EntryView(props: { entry: Entry; results: Record<string, Entry> }) {
     <Case>
       <Match when={e.kind === "user" && e}>
         {(u) => (
-          <div class="ml-8 self-end rounded-2xl rounded-br-md bg-primary-soft px-3 py-2 text-sm whitespace-pre-wrap">
+          <div class={`page-in ml-8 self-end rounded-2xl rounded-br-md bg-primary-soft px-3 py-2 text-sm whitespace-pre-wrap ${u().pending ? "opacity-70" : ""}`}>
             {u().text}
             <Show when={u().context?.length}>
               <div class="mt-1 text-[11px] text-muted">with {u().context!.join(", ")}</div>

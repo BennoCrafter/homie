@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY, chat TEXT NOT 
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat, id);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+# columns added after 1.0.0, for databases made before them
+ADDED = ("ALTER TABLE sessions ADD COLUMN user TEXT", "ALTER TABLE chats ADD COLUMN owner TEXT")
 OUTPUT_KEEP = 20_000  # characters of a run's output kept
 RUNS_KEEP_DAYS = 90
 
@@ -48,6 +50,11 @@ def conn() -> sqlite3.Connection:
             if file not in _ready:
                 c.execute("PRAGMA journal_mode=WAL")
                 c.executescript(SCHEMA)
+                for sql in ADDED:
+                    try:
+                        c.execute(sql)
+                    except sqlite3.OperationalError:  # there already
+                        pass
                 _ready.add(file)
         _local.conn = c
     return c

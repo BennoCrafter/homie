@@ -127,21 +127,3 @@ class Chat(Section):
             "timeout_s", "Stop a tool after", 300, "Seconds a single tool call may run before it is cancelled.", min=10
         ),
     )
-
-
-@register
-class Mac(Section):
-    name = "mac"
-    label = "This Mac"
-    description = "What `homie host setup` applies. Run it again after changing these."
-    options = (
-        Option("display_sleep_min", "Display sleep after", 15, "Minutes; the Mac itself never sleeps.", min=0),
-        Option("casks", "Homebrew apps", ["orbstack"], "Casks to install, e.g. orbstack (Docker), tailscale."),
-        Option("formulas", "Homebrew tools", ["rclone"], "Formulas to install, e.g. rclone for offsite backups."),
-        Option(
-            "homeassistant",
-            "Home Assistant VM",
-            False,
-            "Start the HA OS VM in UTM at login and serve the Zigbee dongle to it.",
-        ),
-    )

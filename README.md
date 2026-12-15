@@ -6,10 +6,11 @@ your automations, and gives you a portal with a dashboard, live stats and Claude
 ```sh
 brew tap bennocrafter/homie https://github.com/BennoCrafter/homie
 brew install bennocrafter/homie/homie
-homie host setup        # Homebrew apps, power, hostname, SSH, ~/srv, and `homie serve` as a login agent
+homie setup             # orbstack, uv, rclone, power, hostname, SSH, ~/srv, and `homie serve` at login
 ```
 
-Then open `http://<this mac>:8000` and choose the portal password.
+Then open `http://<this mac>:8000` and make the admin account. Without a login people see the dashboard and can ask the
+chat (which can only look); users also see stacks, logs and stats; admins can change everything.
 
 ## How it works
 
@@ -43,7 +44,8 @@ homie stack ls | up | stop | restart | update | check [stack[/service]] | logs <
 homie auto ls | run <name> [--dry] | new <name>
 homie route add <name> <port>                         Caddy: <name>.<domain> → port
 homie config get | set section.option value
-homie host setup [step] | doctor | stats | timemachine | self-update
+homie setup [step] [--homeassistant]                  make this Mac a home server (safe to run again)
+homie host doctor | stats | timemachine | self-update
 ```
 
 ## Developing
