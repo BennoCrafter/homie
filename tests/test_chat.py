@@ -131,3 +131,10 @@ def test_a_failing_start_shows_as_an_error(monkeypatch):
     assert (
         session.history(chat_id)[-1]["kind"] == "error" and "claude is missing" in session.history(chat_id)[-1]["text"]
     )
+
+
+def test_list_stacks_is_compact():
+    from homie.chat import tools
+
+    out = asyncio.run(tools.list_stacks.handler({}))["content"][0]["text"]
+    assert "notes" not in out and len(out) < 30_000

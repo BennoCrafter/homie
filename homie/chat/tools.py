@@ -30,7 +30,23 @@ async def _call(fn, *args) -> dict:
     "list_stacks", "Every stack in ~/srv/apps with its services: state, health, version, available updates, links.", {}
 )
 async def list_stacks(args: dict) -> dict:
-    return await _call(model.view)
+    def compact():
+        """Without release notes (they are long): ask stack_logs or the Stacks page for details."""
+        keep = ("name", "state", "health", "version", "latest", "update", "stopped")
+        return [
+            {
+                "name": s["name"],
+                "running": f"{s['running']}/{len(s['services'])}",
+                "updates": s["updates"],
+                "links": [f"{x['label']} :{x['port']}" for x in s["links"]],
+                "services": [
+                    {k: v for k, v in svc.items() if k in keep and v not in (None, False, "")} for svc in s["services"]
+                ],
+            }
+            for s in model.view()
+        ]
+
+    return await _call(compact)
 
 
 @tool(
