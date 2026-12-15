@@ -93,3 +93,14 @@ def test_new_stack_and_route(tmp_path):
     with pytest.raises(ValueError, match="exists"):
         new.new_stack("whoami", 8099, said.append)
     settings.save_section("caddy", {"file": ""})
+
+
+def test_icons_only_when_they_exist():
+    from homie.core import db, icons
+
+    db.put("icons", {"at": __import__("time").time(), "names": ["jellyfin", "paperless-ngx"]})
+    assert icons.resolve("", "jellyfin") == "jellyfin"
+    assert icons.resolve("", "media-stack") == ""
+    assert icons.resolve("tree", "xmas-mapper") == ""  # a name dashboard-icons doesn't have
+    assert icons.resolve("lucide:tree", "x") == "lucide:tree"
+    assert icons.resolve("/icons/bob.png", "x") == "/icons/bob.png"

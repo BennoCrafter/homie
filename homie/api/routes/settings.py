@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from homie import plugins
-from homie.core import settings
+from homie.core import icons, settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 dashboard_router = APIRouter(tags=["settings"])  # /api/dashboard, open to guests
@@ -174,7 +174,10 @@ def dashboard() -> Dashboard:
     return Dashboard(
         name=settings.section("server")["name"],
         appearance=s["appearance"],
-        links=[DashboardLink(**x) for x in s["links"]],
+        links=[
+            DashboardLink(**x | {"icon": icons.resolve(x.get("icon", ""), x["name"].lower().replace(" ", "-"))})
+            for x in s["links"]
+        ],
         layout=Layout(**s.get("layout", {})),
     )
 

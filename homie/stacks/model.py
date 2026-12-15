@@ -4,7 +4,7 @@ import re
 import threading
 from pathlib import Path
 
-from homie.core import db, docker, paths, settings
+from homie.core import db, docker, icons, paths, settings
 
 _lock = threading.Lock()
 _configs: dict[str, tuple[tuple, dict]] = {}
@@ -118,7 +118,7 @@ def view() -> list[dict]:
             {
                 "name": stack,
                 "label": mine.get("label") or stack,
-                "icon": mine.get("icon", ""),
+                "icon": icons.resolve(mine.get("icon", ""), stack),
                 "description": mine.get("description", ""),
                 "group": mine.get("group", ""),
                 "dashboard": mine.get("dashboard", True) and bool(links),
