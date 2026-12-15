@@ -45,6 +45,7 @@ class Stack(BaseModel):
     label: str
     icon: str
     description: str
+    group: str  # dashboard section, "" for the first one
     dashboard: bool
     auto_update: bool
     services: list[Service]
@@ -63,6 +64,7 @@ class StackSettings(BaseModel):
     label: str = ""
     icon: str = ""
     description: str = ""
+    group: str = ""
     dashboard: bool = True
     auto_update: bool = False
     links: dict[str, LinkSettings] = {}  # by port

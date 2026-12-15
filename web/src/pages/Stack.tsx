@@ -101,6 +101,7 @@ function StackSettingsCard(props: { stack: Stack }) {
     label: props.stack.label === props.stack.name ? "" : props.stack.label,
     icon: props.stack.icon,
     description: props.stack.description,
+    group: props.stack.group,
     dashboard: props.stack.dashboard,
     auto_update: props.stack.auto_update,
     links: Object.fromEntries(props.stack.links.map((l) => [String(l.port), { label: l.label === l.service ? "" : l.label, hidden: false }])),
@@ -139,7 +140,8 @@ function StackSettingsCard(props: { stack: Stack }) {
           value={draft.icon}
           onInput={(e) => set((d) => { d.icon = e.currentTarget.value; })}
         />
-        <Field class="sm:col-span-2" label="Description" value={draft.description} onInput={(e) => set((d) => { d.description = e.currentTarget.value; })} />
+        <Field label="Group" hint="A section on the dashboard; empty: the first one." value={draft.group ?? ""} onInput={(e) => set((d) => { d.group = e.currentTarget.value; })} />
+        <Field label="Description" value={draft.description} onInput={(e) => set((d) => { d.description = e.currentTarget.value; })} />
       </div>
       <div class="mt-4 flex flex-col">
         <Switch checked={draft.dashboard ?? true} onChange={(v) => set((d) => { d.dashboard = v; })} hint="A tile on the dashboard (needs a published port).">

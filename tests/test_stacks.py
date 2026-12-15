@@ -79,7 +79,9 @@ def test_new_stack_and_route(tmp_path):
     from homie.stacks import new
 
     caddyfile = tmp_path / "Caddyfile"
-    caddyfile.write_text("(proxy) {\n\treverse_proxy host.docker.internal:{args[0]}\n}\n(apps) {\n\t# homie: routes\n\thandle {\n\t}\n}\n")
+    caddyfile.write_text(
+        "(proxy) {\n\treverse_proxy host.docker.internal:{args[0]}\n}\n(apps) {\n\t# homie: routes\n\thandle {\n\t}\n}\n"
+    )
     settings.save_section("caddy", {"file": str(caddyfile), "domain": "box.dev"})
     said = []
     new.new_stack("whoami", 8099, said.append)

@@ -32,6 +32,7 @@ export const api = {
   saveSection: (name: string, values: Record<string, unknown>) => put<S.SettingsView>(`/settings/sections/${name}`, values),
   saveChannels: (channels: S.Channel[]) => put<S.SettingsView>("/settings/channels", channels),
   saveAppearance: (appearance: Record<string, unknown>) => put<S.SettingsView>("/settings/appearance", appearance),
+  saveLinks: (links: S.DashboardLink[]) => put<S.SettingsView>("/settings/links", links),
   test: (draft: S.Draft) => post<{ message: string }>("/settings/test", draft),
 
   stacks: () => call<S.Stack[]>("/stacks"),

@@ -64,6 +64,15 @@ def create_app(workers: list | None = None) -> FastAPI:
     ):
         app.include_router(module.router, prefix="/api")
 
+    @app.get("/icons/{name}", include_in_schema=False)
+    def icon(name: str):
+        """Icons uploaded to the portal (and the logo), in ~/srv/data/homie/icons."""
+        folder = (paths.STATE / "icons").resolve()
+        file = (folder / name).resolve()
+        if not file.is_file() or not file.is_relative_to(folder):
+            return JSONResponse({"detail": "no such icon"}, status_code=404)
+        return FileResponse(file, headers={"Cache-Control": "max-age=86400"})
+
     @app.get("/{path:path}", include_in_schema=False)
     def ui(path: str):
         """The built UI; unknown paths get index.html so the browser's router handles them."""

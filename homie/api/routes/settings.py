@@ -40,11 +40,22 @@ class PluginInfo(BaseModel):
     options: list[OptionInfo]
 
 
+class DashboardLink(BaseModel):
+    """A dashboard tile that isn't a stack."""
+
+    name: str
+    url: str
+    icon: str = ""
+    description: str = ""
+    group: str = ""
+
+
 class SettingsView(BaseModel):
     plugins: list[PluginInfo]
     sections: dict[str, dict[str, Any]]
     channels: list[Channel]
-    appearance: dict[str, Any]
+    links: list[DashboardLink]
+    appearance: dict[str, Any]  # title, subtitle, logo (shown on the dashboard)
 
 
 class Draft(BaseModel):
@@ -76,6 +87,7 @@ def view() -> SettingsView:
             for name, cls in reg["section"].items()
         },
         channels=channels,
+        links=[DashboardLink(**x) for x in s["links"]],
         appearance=s["appearance"],
     )
 
@@ -109,6 +121,12 @@ def save_channels(channels: list[Channel]) -> SettingsView:
     for gone in before - {c["id"] for c in saved}:
         settings.forget(f"channel.{gone}")
     settings.update({"channels": saved})
+    return view()
+
+
+@router.put("/links")
+def save_links(links: list[DashboardLink]) -> SettingsView:
+    settings.update({"links": [x.model_dump() for x in links]}, "Dashboard links")
     return view()
 
 

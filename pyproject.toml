@@ -31,7 +31,7 @@ artifacts = ["homie/web"]  # the built UI (web/ builds into it), gitignored
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-exclude = ["web", "lib", "bin", "portal", "steps", "setup.py", "tests/test_homie.py"]  # old code goes in slice 7
+exclude = ["web"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]

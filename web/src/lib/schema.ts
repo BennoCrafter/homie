@@ -77,6 +77,14 @@ export type ContextItem = {
   label: string;
 };
 
+export type DashboardLink = {
+  name: string;
+  url: string;
+  icon?: string;
+  description?: string;
+  group?: string;
+};
+
 export type Draft = {
   kind: string;
   name: string;
@@ -181,6 +189,7 @@ export type SettingsView = {
   plugins: PluginInfo[];
   sections: Record<string, Record<string, unknown>>;
   channels: Channel[];
+  links: DashboardLink[];
   appearance: Record<string, unknown>;
 };
 
@@ -194,6 +203,7 @@ export type Stack = {
   label: string;
   icon: string;
   description: string;
+  group: string;
   dashboard: boolean;
   auto_update: boolean;
   services: Service[];
@@ -214,6 +224,7 @@ export type StackSettings = {
   label?: string;
   icon?: string;
   description?: string;
+  group?: string;
   dashboard?: boolean;
   auto_update?: boolean;
   links?: Record<string, LinkSettings>;

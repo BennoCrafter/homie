@@ -44,7 +44,24 @@ def homebrew(say: Callable[[str], None]) -> None:
 
 def power(say: Callable[[str], None]) -> None:
     minutes = str(settings.section("mac")["display_sleep_min"])
-    sudo("pmset", "-a", "sleep", "0", "disksleep", "0", "displaysleep", minutes, "powernap", "0", "womp", "1", "autorestart", "1", "tcpkeepalive", "1")
+    sudo(
+        "pmset",
+        "-a",
+        "sleep",
+        "0",
+        "disksleep",
+        "0",
+        "displaysleep",
+        minutes,
+        "powernap",
+        "0",
+        "womp",
+        "1",
+        "autorestart",
+        "1",
+        "tcpkeepalive",
+        "1",
+    )
     subprocess.run(["sudo", "systemsetup", "-setrestartfreeze", "on"], capture_output=True)
     say(f"never sleeps, display sleep {minutes} min, wake-on-LAN, restarts after a power failure")
 
@@ -118,7 +135,9 @@ def jobs(say: Callable[[str], None]) -> None:
             say(f"removed {old}")
     homie = shutil.which("homie") or "/opt/homebrew/bin/homie"
     agent("serve", [homie, "serve"])
-    say(f"homie serve runs at login (log: ~/Library/Logs/homie-serve.log), portal on port {settings.section('server')['port']}")
+    say(
+        f"homie serve runs at login (log: ~/Library/Logs/homie-serve.log), portal on port {settings.section('server')['port']}"
+    )
     if settings.section("mac")["homeassistant"]:
         agent("ha-vm", [str(stable(SCRIPTS / "ha-vm")), "start"], keep_alive=False)
         agent("zigbee-bridge", [str(stable(SCRIPTS / "zigbee-bridge"))])

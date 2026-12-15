@@ -1,83 +1,63 @@
 # homie
 
-Your home server's buddy. homie turns a Mac into a home server and keeps its Docker Compose apps running, updated, backed up and watched, with a web portal to see and manage it all.
+Your Mac home server's buddy. homie runs your Docker Compose stacks, updates and backs them up, watches them, runs
+your automations, and gives you a portal with a dashboard, live stats and Claude to ask.
 
 ```sh
 brew tap bennocrafter/homie https://github.com/BennoCrafter/homie
 brew install bennocrafter/homie/homie
-homie init          # creates ~/srv/homie.toml, folders and the apps git repo
-homie setup         # Homebrew apps, power, hostname, SSH, background jobs, …
-homie portal install && homie up
+homie host setup        # Homebrew apps, power, hostname, SSH, ~/srv, and `homie serve` as a login agent
 ```
 
-## The server folder
+Then open `http://<this mac>:8000` and choose the portal password.
+
+## How it works
+
+One process, `homie serve`, runs on the Mac (not in a container): the portal and its API, the automations, the health
+checks and the chat. It talks to Docker directly, so buttons act at once, and pushes changes to the browser over one
+live stream.
 
 ```
-~/srv/homie.toml               config (see homie.example.toml)
-~/srv/apps/<app>/compose.yml   one folder per app; homie keeps apps/ in git and commits every change
-~/srv/data/<app>/              app data, mounted via ${DATA}
-~/srv/backups/<app>/           nightly output of apps/<app>/backup.sh, kept 14 days
+~/srv/                       one git repo; homie commits every change it makes
+  apps/<stack>/compose.yml   a stack: its services are the compose services. Data: ${DATA} = data/<stack>
+  apps/<stack>/backup.sh     optional; run by the "Back up apps" automation with $DATA and $BACKUP
+  automations/<name>.py      your own automation actions (Python, `from homie import …`)
+  settings.json              settings, notification channels, automations, how stacks show on the dashboard
+  secrets.json               tokens and the password hash (not in git)
+  data/  backups/            app data and backups (not in git); data/homie/homie.db: runs, history, chats
 ```
+
+- **Stacks**: a stack card is the compose file (media-stack, paperless-ngx); its services sit inside with their own
+  state, version, update, restart and logs. The dashboard shows one tile per stack with a link per web UI.
+- **Automations**: a trigger (schedule, an event like "container down" or "update available", a webhook) runs an
+  action (back up, update, restart, prune, a message, a command, or your own Python) and tells channels you pick
+  (pigeon/Discord, Home Assistant). The nightly jobs and alerts are automations you can change.
+- **Chat**: Claude Code on the Mac, in a drawer on every page, with what you're looking at attached. It can read logs,
+  act on stacks and write automations (and try them) for you.
 
 ## Commands
 
-| | |
-|---|---|
-| `homie status` | apps, containers, versions, updates, last update and backup (`--json` for scripts) |
-| `homie up/down/restart [app]`, `homie logs <app>` | run apps |
-| `homie new <app> [port]` | new app from a template, with a portal entry and a git commit |
-| `homie check` | newer images on the registry (compares digests, no pull) and new homie releases |
-| `homie update [app]` | pull and recreate |
-| `homie split <app> [service..]` | give services of a stack their own card in the portal (`x-homie: {split: [..]}` in its compose.yml; `--off` for one card); anywhere an app goes, `<app>/<service>` names one service, e.g. `homie update media-stack/prowlarr` |
-| `homie login <registry> <user>` | `docker login` for private images, e.g. `ghcr.io` with a token that can read packages (stdin or prompt) |
-| `homie backup`, `homie offsite` | run `backup.sh` scripts; rclone backups, `.env` files and chosen data to `[offsite] remote` |
-| `homie doctor` | every health check, with a hint how to fix what fails (`--json`) |
-| `homie self-update` | `brew upgrade homie` and restart the portal |
-| `homie setup [step]` | setup steps; `homie setup --list` |
-| `homie setup timemachine` | choose the Time Machine disk (never erased) and schedule; asks, so it only runs when named |
-| `homie skill install` | agent skill for Claude Code into `~/.claude/skills/homie` |
+```
+homie serve [--demo]                                   the portal and everything else (the login agent runs this)
+homie stack ls | up | stop | restart | update | check [stack[/service]] | logs <target> [-f] | new <name> <port>
+homie auto ls | run <name> [--dry] | new <name>
+homie route add <name> <port>                         Caddy: <name>.<domain> → port
+homie config get | set section.option value
+homie host setup [step] | doctor | stats | timemachine | self-update
+```
 
-## Backups
+## Developing
 
-/admin has a Backups page for all three kinds, each with a button to run it now:
+```sh
+uv sync && uv run pytest -q                  # Python: settings, stacks, automations, chat, API
+uv run ruff check homie tests && uv run ruff format homie tests
+uv run homie serve --demo --port 8000        # fake stacks and stats in a temp ~/srv, any machine
+cd web && pnpm install && pnpm dev           # the UI on :5173, API proxied to :8000
+pnpm gen                                     # TypeScript types from the API's models (after changing them)
+pnpm test && pnpm e2e                        # vitest; Playwright against the demo server
+```
 
-- **App backups**: `apps/<app>/backup.sh`, nightly, for consistent database dumps.
-- **Offsite**: `rclone sync` to `[offsite] remote`.
-- **Time Machine**: the whole Mac, to an external disk. `homie setup timemachine` sets one up; one that macOS already has shows up with a *Register* button. Once registered, homie shows its backups and `homie doctor` / `watch` alert when the disk is missing or the last backup is too old (hourly and daily: `backup_max_age_hours`, weekly: 8 days, manual: never).
-
-## Background jobs
-
-`homie setup jobs` installs a single LaunchAgent (one "homie" entry in Login Items) running `homie daemon`. The daemon starts each job as its own `homie <job>` process, logging to `~/Library/Logs/<job>.log`; times come from `[schedule]` in homie.toml (run `homie setup jobs` again after changing them).
-
-| Job | When | Does |
-|---|---|---|
-| up | when the daemon starts (login) | start all apps |
-| chat-server | always (restarted with watch if it died) | Claude Code for the chat in /admin, on `127.0.0.1:[chat] port` |
-| process-requests | within 2 s of a portal button | Update / Restart / Stop / Logs / Check |
-| backup, offsite | nightly | local backups, then the offsite copy |
-| auto-update | nightly | update apps with *Auto* on in the portal |
-| check | nightly | look for new versions |
-| prune | weekly | remove unused images |
-| watch | every 5 min | health checks, `health.json` and `backups.json` for the portal, Home Assistant alerts, commit hand edits in apps/ |
-
-## Notifications
-
-With `[notify]` set, homie calls Home Assistant's REST API: failures (update, backup, offsite, a check failing twice in a row) go to `push` (e.g. your phone's `mobile_app_*`), new versions and recoveries to the HA notification panel.
-
-## Docs site
-
-With `[docs]` in homie.toml, homie ties apps to a docs site in an Astro Starlight repo. `repo` is a local clone: `homie new <app>` writes `src/content/docs/apps/<app>.md` from a stub (never over an existing page), then pulls, commits "docs: stub for <app>" and pushes; if that fails it only warns. `url` is the site: every dashboard tile linked to an app, and the app's page in /admin, get a *docs* link to `<url>/apps/<app>/` (it shows after the next `homie watch`).
-
-## Subdomains
-
-With `[caddy]` in homie.toml (`file` = your Caddyfile, `domain` = e.g. `home.example.com` with a wildcard DNS record pointing at the Mac), `homie new <app> <port>` also routes `<app>.<domain>` to that port, and `homie route <name> <port>` does it for anything already running (a second service of a stack, say). The block goes above a `# homie: routes` line if the Caddyfile has one, else above its catch-all `handle {`, in the file's style (`import proxy <port>` when it defines a `(proxy)` snippet, else `reverse_proxy host.docker.internal:<port>`). Caddy is restarted when the Caddyfile sits in an app folder, and apps/ is committed.
-
-## Portal
-
-`portal/` is served by `homie portal install` from the Homebrew install, so it updates with homie. `/` shows your services, `/status` checks them, `/admin` (behind a password you set on the first visit) has a chat with Claude Code on the server and shows each app with its containers, versions and release notes per service, live logs (all or one container), health and history; *Edit dashboard* there (`/?edit`) adds, edits and reorders services, and *Appearance* picks a theme. See [portal/README.md](portal/README.md).
-
-## Releasing
-
-Bump `VERSION`, commit, then `git tag vX.Y.Z && git push --tags`. The release workflow publishes the release and updates `Formula/homie.rb`; servers see the new version on `/admin` and in `homie doctor`.
-
-Tests: `python3 -m unittest discover tests`.
+The backend is the `homie/` package: `core/` (paths, settings, SQLite, Docker, git), `stacks/`, `automations/`
+(engine, triggers, actions, custom Python), `notifiers/`, `host/` (stats, health, Time Machine, setup), `chat/`,
+`api/` (FastAPI routes), `cli/`, and `sdk.py` (what custom automations import). The UI is Solid + TypeScript +
+Tailwind in `web/` and builds into `homie/web`. How to add things: `.claude/skills/extend-homie/SKILL.md`.
