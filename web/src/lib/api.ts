@@ -54,6 +54,13 @@ export const api = {
   deleteCode: (name: string) => call<S.CodeFile[]>(`/automations/code/${name}`, "DELETE"),
   tryCode: (name: string, dry: boolean) => post<{ target: string }>(`/automations/code/${name}/try?dry=${dry}`),
 
+  chats: () => call<S.ChatInfo[]>("/chats"),
+  chat: (id: string) => call<S.ChatView>(`/chats/${id}`),
+  newChat: (text: string, context: S.ContextItem[]) => post<S.ChatView>("/chats", { text, context }),
+  sendChat: (id: string, text: string, context: S.ContextItem[]) => post<S.ChatView>(`/chats/${id}/messages`, { text, context }),
+  stopChat: (id: string) => post(`/chats/${id}/stop`),
+  deleteChat: (id: string) => call<S.ChatInfo[]>(`/chats/${id}`, "DELETE"),
+
   checks: () => call<S.Check[]>("/host/checks"),
   history: (hours: number) => call<S.Sample[]>(`/host/history?hours=${hours}`),
   backups: () => call<S.Backups>("/backups"),

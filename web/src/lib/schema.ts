@@ -46,6 +46,18 @@ export type Channel = {
   options?: Record<string, unknown>;
 };
 
+export type ChatInfo = {
+  id: string;
+  title: string;
+  updated: number;
+};
+
+export type ChatView = {
+  id: string;
+  busy: boolean;
+  entries: Record<string, unknown>[];
+};
+
 export type Check = {
   name: string;
   ok: boolean;
@@ -57,6 +69,12 @@ export type CodeFile = {
   name: string;
   label: string;
   error: string | null;
+};
+
+export type ContextItem = {
+  kind: string;
+  id: string;
+  label: string;
 };
 
 export type Draft = {
@@ -80,6 +98,11 @@ export type Link = {
 export type LinkSettings = {
   label?: string;
   hidden?: boolean;
+};
+
+export type Message = {
+  text: string;
+  context?: ContextItem[];
 };
 
 export type Note = {

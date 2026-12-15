@@ -2,6 +2,7 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { api, type Run } from "../lib/api";
 import { listen, live } from "../lib/live";
+import { askAbout } from "../state/chat";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
 import { Modal } from "./ui/Modal";
@@ -43,6 +44,11 @@ export function RunView(props: { runId: number | null; title: string; onClose: (
             </Show>
             <span class="text-muted">{run()?.summary}</span>
           </span>
+          <Show when={state() === "failed"}>
+            <Button size="sm" variant="soft" onClick={() => { const id = props.runId!; props.onClose(); askAbout({ kind: "run", id: String(id), label: `run ${id}` }); }}>
+              <Icon name="sparkle" class="size-3.5" /> Ask Claude why
+            </Button>
+          </Show>
           <Show when={state() === "running"}>
             <Button variant="danger" size="sm" onClick={() => api.stopRun(props.runId!).catch((e) => toast(e.message, "error"))}>
               <Icon name="stop" class="size-3.5" /> Stop

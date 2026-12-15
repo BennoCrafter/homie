@@ -18,8 +18,8 @@ export function Modal(props: {
   return (
     <Dialog.Root open={props.open} onOpenChange={props.onOpenChange} modal={props.modal ?? true}>
       <Dialog.Portal>
-        <Dialog.Overlay class="anim-fade fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
-        <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"}`}>
+        {props.modal !== false && <Dialog.Overlay class="anim-fade fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />}
+        <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"} ${props.modal === false ? "pointer-events-none [&>*]:pointer-events-auto" : ""}`}>
           <Dialog.Content
             style={sheet() && props.width ? { width: `min(${props.width}px, 100vw)` } : undefined}
             class={`surface flex flex-col border border-line shadow-card outline-none ${

@@ -1,5 +1,6 @@
 """The FastAPI app: /api/* plus the built UI. Every /api route needs a session except auth and webhooks."""
 
+import asyncio
 import threading
 from contextlib import asynccontextmanager
 
@@ -9,10 +10,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from homie.api import auth
 from homie.api.routes import auth as auth_routes
 from homie.api.routes import automations as automation_routes
+from homie.api.routes import chat as chat_routes
 from homie.api.routes import host as host_routes
 from homie.api.routes import live as live_routes
 from homie.api.routes import settings as settings_routes
 from homie.api.routes import stacks as stacks_routes
+from homie.chat import session
 from homie.core import paths
 
 OPEN = ("/api/auth", "/api/hooks/", "/api/health")
@@ -27,8 +30,11 @@ def create_app(workers: list | None = None) -> FastAPI:
         threads = [threading.Thread(target=w, args=(stop,), daemon=True, name=w.__name__) for w in workers or []]
         for t in threads:
             t.start()
+        reaper = asyncio.create_task(session.reap()) if workers else None
         yield
         stop.set()
+        if reaper:
+            reaper.cancel()
 
     app = FastAPI(title="homie", version=paths.VERSION, lifespan=lifespan)
 
@@ -47,7 +53,15 @@ def create_app(workers: list | None = None) -> FastAPI:
     def health() -> dict:
         return {"ok": True, "version": paths.VERSION}
 
-    for module in (auth_routes, settings_routes, stacks_routes, automation_routes, host_routes, live_routes):
+    for module in (
+        auth_routes,
+        settings_routes,
+        stacks_routes,
+        automation_routes,
+        host_routes,
+        chat_routes,
+        live_routes,
+    ):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/{path:path}", include_in_schema=False)

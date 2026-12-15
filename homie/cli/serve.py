@@ -17,6 +17,7 @@ def serve(
 
     from homie.api.app import create_app
     from homie.automations import engine
+    from homie.chat import session
     from homie.core import docker, paths, settings
     from homie.host import health, stats
     from homie.stacks import actions
@@ -25,6 +26,7 @@ def serve(
         for stack in docker.Fake.STACKS:
             (paths.APPS / stack).mkdir(parents=True, exist_ok=True)
             (paths.APPS / stack / "compose.yml").write_text("# demo\n")
+    session.install_skills()
     workers = [stats.demo_sampler if demo else stats.sampler, actions.watch, engine.scheduler, health.monitor]
     print(f"homie: ~/srv is {os.environ.get('HOMIE_ROOT', '~/srv')}")
     uvicorn.run(create_app(workers), host=host, port=port or settings.section("server")["port"], log_level="warning")

@@ -1,0 +1,106 @@
+import asyncio
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ResultMessage,
+    StreamEvent,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from homie import live
+from homie.chat import session
+
+
+class FakeClient:
+    """Answers with a tool call, its result and text; with hang=True waits until interrupted."""
+
+    def __init__(self, hang=False):
+        self.hang = hang
+        self.interrupted = asyncio.Event()
+        self.prompts = []
+
+    async def connect(self):
+        pass
+
+    async def query(self, prompt):
+        self.prompts.append(prompt)
+
+    async def interrupt(self):
+        self.interrupted.set()
+
+    async def disconnect(self):
+        pass
+
+    async def receive_response(self):
+        yield StreamEvent(
+            uuid="u",
+            session_id="s1",
+            event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Look"}},
+        )
+        yield AssistantMessage(content=[ToolUseBlock(id="t1", name="mcp__homie__list_stacks", input={})], model="m")
+        if self.hang:
+            await self.interrupted.wait()
+            yield ResultMessage(
+                subtype="error_during_execution",
+                duration_ms=1,
+                duration_api_ms=1,
+                is_error=True,
+                num_turns=1,
+                session_id="s1",
+            )
+            return
+        yield UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="[]")])
+        yield AssistantMessage(content=[TextBlock(text="No stacks yet.")], model="m")
+        yield ResultMessage(
+            subtype="success",
+            duration_ms=1,
+            duration_api_ms=1,
+            is_error=False,
+            num_turns=1,
+            session_id="s1",
+            total_cost_usd=0.01,
+        )
+
+
+def test_a_turn_is_stored_and_streamed(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume: fake)
+    seen = []
+    monkeypatch.setattr(live, "publish", lambda topic, data: seen.append(data))
+
+    async def go():
+        chat_id = session.new_chat("hi")
+        await session.send(chat_id, "what runs?", [{"kind": "page", "id": "/stacks", "label": "Stacks"}])
+        await session._open[chat_id].task
+        return chat_id
+
+    chat_id = asyncio.run(go())
+    kinds = [e["kind"] for e in session.history(chat_id)]
+    assert kinds == ["user", "tool", "tool_result", "assistant", "done"]
+    assert session.history(chat_id)[1]["name"] == "list_stacks"
+    assert "<context>" in fake.prompts[0] and "/stacks" in fake.prompts[0]
+    assert {"kind": "delta", "text": "Look"} in seen
+    from homie.core import db
+
+    assert db.rows("SELECT session FROM chats WHERE id = ?", chat_id)[0]["session"] == "s1"
+
+
+def test_stop_interrupts_a_hanging_turn(monkeypatch):
+    fake = FakeClient(hang=True)
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume: fake)
+
+    async def go():
+        chat_id = session.new_chat("hang")
+        await session.send(chat_id, "do it", [])
+        await asyncio.sleep(0.05)
+        assert session.busy(chat_id)
+        assert await session.stop(chat_id)
+        await asyncio.wait_for(session._open[chat_id].task, 2)
+        return chat_id
+
+    chat_id = asyncio.run(go())
+    assert not session.busy(chat_id)
+    assert session.history(chat_id)[-1] | {"n": 0} == {"kind": "done", "cost": None, "stopped": True, "n": 0}

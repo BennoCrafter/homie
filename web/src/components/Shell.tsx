@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { api } from "../lib/api";
 import { connected } from "../lib/live";
 import { link, path } from "../lib/router";
+import { ChatDrawer } from "./chat/ChatDrawer";
 import { Icon, type IconName } from "./ui/Icon";
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
@@ -80,7 +81,8 @@ export function Shell(props: { children: JSX.Element }) {
           <div class="mt-3">{footer()}</div>
         </div>
       </Show>
-      <main class="mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8">{props.children}</main>
+      <main class="mx-auto w-full max-w-[1200px] px-4 pt-6 pb-20 md:px-8 md:pt-8">{props.children}</main>
+      <ChatDrawer />
     </div>
   );
 }
