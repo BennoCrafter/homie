@@ -81,8 +81,8 @@ def clean(cls: type[Plugin], values: dict) -> dict:
 
 BUILTINS = (
     "homie.core.sections",
-    "homie.notify.pigeon",
-    "homie.notify.homeassistant",
+    "homie.notifiers.pigeon",
+    "homie.notifiers.homeassistant",
     "homie.automations.triggers",
     "homie.automations.actions.backups",
     "homie.automations.actions.stacks",
@@ -104,6 +104,9 @@ def registry() -> dict[str, dict[str, type[Plugin]]]:
         _loaded = True
         for module in BUILTINS:
             importlib.import_module(module)
+    from homie.automations import custom  # ~/srv/automations/*.py, read again when they change
+
+    custom.refresh()
     return _registry
 
 

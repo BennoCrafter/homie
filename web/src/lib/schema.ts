@@ -53,6 +53,12 @@ export type Check = {
   hint: string;
 };
 
+export type CodeFile = {
+  name: string;
+  label: string;
+  error: string | null;
+};
+
 export type Draft = {
   kind: string;
   name: string;
@@ -153,6 +159,11 @@ export type SettingsView = {
   sections: Record<string, Record<string, unknown>>;
   channels: Channel[];
   appearance: Record<string, unknown>;
+};
+
+export type Source = {
+  source: string;
+  exists?: boolean;
 };
 
 export type Stack = {

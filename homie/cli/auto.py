@@ -39,3 +39,20 @@ def run(
 
     ok = engine.run_now(_find(name)["id"], "cli", dry_run=dry, echo=print)
     raise typer.Exit(0 if ok else 1)
+
+
+@app.command()
+def new(name: str = typer.Argument(..., help="File name: lowercase letters, digits and _")) -> None:
+    """Start a custom action in ~/srv/automations/<name>.py from a template."""
+    from homie.automations import custom
+
+    file = custom.path_of(name)
+    if file.exists():
+        raise typer.BadParameter(f"{file} exists already")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(
+        custom.TEMPLATE.format(label=name.replace("_", " ").capitalize(), description="What it does, in a sentence.")
+    )
+    print(
+        f"Created {file}. Use it in a new automation (action “{name.replace('_', ' ').capitalize()}”), or ask the chat to write it."
+    )

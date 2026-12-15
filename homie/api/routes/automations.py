@@ -6,8 +6,8 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from homie import plugins
-from homie.automations import engine
-from homie.core import db, settings
+from homie.automations import custom, engine
+from homie.core import db, gitops, paths, settings
 
 router = APIRouter(tags=["automations"])
 
@@ -118,3 +118,69 @@ async def hook(automation_id: str, request: Request, token: str = "", x_token: s
     event = {"name": "webhook", **(body if isinstance(body, dict) else {"body": body})}
     threading.Thread(target=engine.start, args=(automation_id, "webhook", event), daemon=True).start()
     return {"started": True}
+
+
+class CodeFile(BaseModel):
+    name: str
+    label: str
+    error: str | None  # why it can't be used, e.g. a syntax error
+
+
+class Source(BaseModel):
+    source: str
+    exists: bool = True  # False: a template for a new file, not saved yet
+
+
+@router.get("/automations/code")
+def code_files() -> list[CodeFile]:
+    """The custom actions in ~/srv/automations."""
+    actions = plugins.registry().get("action", {})
+    files = sorted(paths.AUTOMATIONS.glob("*.py")) if paths.AUTOMATIONS.is_dir() else []
+    return [
+        CodeFile(
+            name=f.stem,
+            label=getattr(actions.get(f"custom.{f.stem}"), "label", f.stem),
+            error=custom.errors.get(f.stem),
+        )
+        for f in files
+    ]
+
+
+@router.get("/automations/code/{name}")
+def read_code(name: str) -> Source:
+    file = custom.path_of(name)
+    if file.exists():
+        return Source(source=file.read_text())
+    label = name.replace("_", " ").capitalize()
+    return Source(source=custom.TEMPLATE.format(label=label, description="What it does, in a sentence."), exists=False)
+
+
+@router.put("/automations/code/{name}")
+def save_code(name: str, body: Source) -> list[CodeFile]:
+    """Save a custom action. It must parse and have an @automation function; a broken file isn't saved."""
+    file = custom.path_of(name)
+    try:
+        compile(body.source, file.name, "exec")
+        custom.read_meta(body.source)
+    except SyntaxError as error:
+        raise HTTPException(400, f"Line {error.lineno}: {error.msg}") from None
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(body.source)
+    gitops.commit(f"Automation code: {name}", settings.section("git")["remote"])
+    return code_files()
+
+
+@router.delete("/automations/code/{name}")
+def delete_code(name: str) -> list[CodeFile]:
+    used = [a["name"] for a in engine.all_() if a["action"]["type"] == f"custom.{name}"]
+    if used:
+        raise HTTPException(409, f"Used by {', '.join(used)}: change or delete those first")
+    custom.path_of(name).unlink(missing_ok=True)
+    gitops.commit(f"Automation code removed: {name}", settings.section("git")["remote"])
+    return code_files()
+
+
+@router.post("/automations/code/{name}/try")
+def try_code(name: str, dry: bool = True) -> dict[str, str]:
+    """Run the saved file once with its default options; watch the run with target "try:custom.<name>"."""
+    return {"target": engine.trial(f"custom.{name}", {}, dry)}

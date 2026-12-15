@@ -11,7 +11,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from homie import events, notify, plugins
+from homie import events, notifiers, plugins
 from homie.automations import Context, Failed, Stopped, triggers
 from homie.core import db, settings
 from homie.stacks.actions import Run
@@ -108,6 +108,25 @@ def start(automation_id: str, source: str, event: dict | None = None, dry_run: b
     return True
 
 
+def trial(action_type: str, options: dict, dry_run: bool = True) -> str:
+    """Run an action once without an automation (the code editor's Try button); its runs have target "try:<type>"."""
+    a = {
+        "id": f"try:{action_type}",
+        "name": f"Try {action_type}",
+        "action": {"type": action_type, "options": options},
+        "notify_on": "never",
+        "timeout_min": 10,
+    }
+    plugins.get("action", action_type)  # raises for an unknown one
+    with _lock:
+        if a["id"] in _running:
+            raise ValueError("It is running already")
+        stop_flag = threading.Event()
+        _running[a["id"]] = (0, stop_flag)
+    _pool.submit(_run, a, "portal", {}, dry_run, stop_flag)
+    return a["id"]
+
+
 def stop(run_id: int) -> bool:
     with _lock:
         for rid, flag in _running.values():
@@ -160,7 +179,7 @@ def _run(a: dict, source: str, event: dict, dry_run: bool, stop_flag: threading.
     if not dry_run and (a.get("notify_on") == "always" or (a.get("notify_on", "failure") == "failure" and not ok)):
         channels = [c["id"] for c in settings.load()["channels"]] if a.get("outputs") is None else a["outputs"]
         body = summary if ok else f"Failed: {summary}\n" + "\n".join(run.lines[-8:])
-        notify.send(channels, a["name"], body, source=a["name"])
+        notifiers.send(channels, a["name"], body, source=a["name"])
     return ok
 
 

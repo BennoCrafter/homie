@@ -1,6 +1,8 @@
 // Automations: what runs when, how it last went, and buttons to run, watch or stop it.
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { CodeEditor } from "../components/automations/CodeEditor";
 import { Editor } from "../components/automations/Editor";
+import { Field } from "../components/ui/Field";
 import { RunView } from "../components/RunView";
 import { Button } from "../components/ui/Button";
 import { Icon } from "../components/ui/Icon";
@@ -8,7 +10,7 @@ import { Menu } from "../components/ui/Menu";
 import { Switch } from "../components/ui/Switch";
 import { confirm } from "../components/ui/confirm";
 import { toast } from "../components/ui/toast";
-import { api, type Automation } from "../lib/api";
+import { api, type Automation, type CodeFile } from "../lib/api";
 import { ago } from "../lib/format";
 import { live } from "../lib/live";
 import { loadSettings, pluginsOf } from "../state/settings";
@@ -17,11 +19,16 @@ export function AutomationsPage() {
   const [list, setList] = createSignal<Automation[] | null>(null);
   const [editing, setEditing] = createSignal<Automation | "new" | null>(null);
   const [watching, setWatching] = createSignal<{ id: number; title: string } | null>(null);
+  const [code, setCode] = createSignal<CodeFile[]>([]);
+  const [editingCode, setEditingCode] = createSignal<string | null>(null);
+  const [newName, setNewName] = createSignal("");
   const load = () => api.automations().then(setList).catch((e) => toast(e.message, "error"));
+  const loadCode = () => api.codeFiles().then(setCode);
 
   onSettled(() => {
     loadSettings();
     load();
+    loadCode();
   });
   // runs start and end on the live stream: refresh "running" and the last results
   createEffect(
@@ -124,7 +131,63 @@ export function AutomationsPage() {
           </For>
         </div>
       </Show>
+      <section class="card p-5">
+        <div class="mb-3">
+          <h2 class="font-bold">Your own actions</h2>
+          <p class="text-sm text-muted">Python in ~/srv/automations, using homie's stacks, host and notify. Each one shows up as an action above.</p>
+        </div>
+        <div class="flex flex-col gap-1">
+          <For each={code()}>
+            {(f) => (
+              <div class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-hover">
+                <Icon name="code" class="size-4 text-muted" />
+                <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setEditingCode(f.name)}>
+                  <span class="font-semibold">{f.label}</span> <span class="font-mono text-xs text-muted">{f.name}.py</span>
+                  {f.error && <div class="text-xs text-danger">{f.error}</div>}
+                </button>
+                <Menu
+                  label={`More for ${f.name}`}
+                  items={[
+                    { label: "Edit", icon: "pencil", onSelect: () => setEditingCode(f.name) },
+                    {
+                      label: "Delete",
+                      icon: "trash",
+                      danger: true,
+                      onSelect: async () => {
+                        if (await confirm({ title: `Delete ${f.name}.py?`, body: "The file is removed (it stays in git history).", action: "Delete", danger: true }))
+                          api.deleteCode(f.name).then(setCode).catch((e) => toast(e.message, "error"));
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            )}
+          </For>
+        </div>
+        <form
+          class="mt-3 flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!/^[a-z][a-z0-9_]*$/.test(newName())) return toast("Lowercase letters, digits and _, starting with a letter", "error");
+            setEditingCode(newName());
+            setNewName("");
+          }}
+        >
+          <Field class="flex-1" label="New action" placeholder="restart_when_slow" value={newName()} onInput={(e) => setNewName(e.currentTarget.value)} />
+          <Button type="submit">
+            <Icon name="plus" class="size-3.5" /> Write it
+          </Button>
+        </form>
+      </section>
       <Editor automation={editing()} onClose={() => setEditing(null)} onSaved={setList} />
+      <CodeEditor
+        name={editingCode()}
+        onClose={() => setEditingCode(null)}
+        onSaved={() => {
+          loadCode();
+          loadSettings(); // the action list in the editor
+        }}
+      />
       <RunView runId={watching()?.id ?? null} title={watching()?.title ?? ""} onClose={() => setWatching(null)} />
     </div>
   );

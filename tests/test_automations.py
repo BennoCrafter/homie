@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from homie import events, notify, plugins
+from homie import events, notifiers, plugins
 from homie.automations import Action, Context, Failed, Stopped, engine, triggers
 from homie.core import settings
 from homie.host.health import Alerts
@@ -47,7 +47,7 @@ sent: list[tuple] = []
 
 
 @register
-class Recorder(notify.Notifier):
+class Recorder(notifiers.Notifier):
     name = "recorder"
     label = "Recorder"
 
@@ -159,3 +159,61 @@ def test_defaults_seeded_once():
     settings.update({"automations": []})
     engine.ensure_defaults()
     assert engine.all_() == []  # an empty list is a choice, not a missing key
+
+
+def test_custom_action_reads_options_runs_and_stops():
+    from homie.automations import custom
+    from homie.core import paths
+
+    paths.AUTOMATIONS.mkdir(parents=True, exist_ok=True)
+    (paths.AUTOMATIONS / "greet.py").write_text(
+        "from homie import Option, automation, Failed\n"
+        "import time\n\n"
+        '@automation(label="Greet", description="Says hi", options=[Option("who", "Who", "world"), Option("hang", "Hang", False)])\n'
+        "def run(ctx):\n"
+        '    print("printing works")\n'
+        "    ctx.log(f\"hi {ctx.options['who']}\")\n"
+        '    if ctx.options["hang"]:\n'
+        "        time.sleep(60)\n"
+        '    if ctx.options["who"] == "nobody":\n'
+        '        raise Failed("no one to greet")\n'
+        '    return "greeted"\n'
+    )
+    cls = plugins.get("action", "custom.greet")
+    assert cls.label == "Greet" and [o.key for o in cls.options] == ["who", "hang"]
+
+    aid = add("Greeter", "custom.greet", {"who": "minibob"}, notify_on="never")
+    lines = []
+    assert engine.run_now(aid, echo=lines.append)
+    assert "printing works" in lines and "hi minibob" in lines
+
+    assert not engine.run_now(add("Nobody", "custom.greet", {"who": "nobody"}, notify_on="never"))
+
+    hang = add("Hang", "custom.greet", {"hang": True}, notify_on="never")
+    t = threading.Thread(target=engine.run_now, args=(hang,))
+    t.start()
+    for _ in range(100):
+        if engine.running().get(hang):
+            break
+        time.sleep(0.05)
+    time.sleep(0.5)
+    started = time.time()
+    engine.stop(engine.running()[hang])
+    t.join(5)
+    assert not t.is_alive() and time.time() - started < 3
+
+    (paths.AUTOMATIONS / "broken.py").write_text("def run(:\n")
+    plugins.registry()
+    assert (
+        "broken" in custom.errors
+        and "action" in plugins.registry()
+        and "custom.broken" not in plugins.registry()["action"]
+    )
+
+
+def test_code_api_refuses_broken_files(client):
+    assert client.put("/api/automations/code/bad", json={"source": "def x(:"}).status_code == 400
+    assert client.put("/api/automations/code/Bad-Name", json={"source": ""}).status_code == 400
+    template = client.get("/api/automations/code/fresh").json()["source"]
+    r = client.put("/api/automations/code/fresh", json={"source": template})
+    assert r.status_code == 200 and any(f["name"] == "fresh" and f["error"] is None for f in r.json())

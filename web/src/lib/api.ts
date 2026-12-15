@@ -48,6 +48,12 @@ export const api = {
   deleteAutomation: (id: string) => call<S.Automation[]>(`/automations/${id}`, "DELETE"),
   runAutomation: (id: string, dry = false) => post(`/automations/${id}/run${dry ? "?dry=true" : ""}`),
 
+  codeFiles: () => call<S.CodeFile[]>("/automations/code"),
+  readCode: (name: string) => call<S.Source>(`/automations/code/${name}`),
+  saveCode: (name: string, source: string) => put<S.CodeFile[]>(`/automations/code/${name}`, { source }),
+  deleteCode: (name: string) => call<S.CodeFile[]>(`/automations/code/${name}`, "DELETE"),
+  tryCode: (name: string, dry: boolean) => post<{ target: string }>(`/automations/code/${name}/try?dry=${dry}`),
+
   checks: () => call<S.Check[]>("/host/checks"),
   history: (hours: number) => call<S.Sample[]>(`/host/history?hours=${hours}`),
   backups: () => call<S.Backups>("/backups"),

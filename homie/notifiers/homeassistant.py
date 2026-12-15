@@ -3,7 +3,7 @@
 import json
 import urllib.request
 
-from homie.notify import Notifier
+from homie.notifiers import Notifier
 from homie.plugins import Option, register
 
 

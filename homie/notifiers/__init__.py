@@ -6,7 +6,7 @@ import re
 from homie import plugins
 from homie.core import settings
 
-log = logging.getLogger("homie.notify")
+log = logging.getLogger("homie.notifiers")
 
 
 class Notifier(plugins.Plugin):
