@@ -23,6 +23,25 @@ export type HTTPValidationError = {
   detail?: ValidationError[];
 };
 
+export type Link = {
+  port: number;
+  label: string;
+  url: string | null;
+  service: string;
+};
+
+export type LinkSettings = {
+  label?: string;
+  hidden?: boolean;
+};
+
+export type Note = {
+  title: string;
+  url?: string | null;
+  body?: string;
+  at?: number | null;
+};
+
 export type OptionInfo = {
   key: string;
   label: string;
@@ -48,11 +67,60 @@ export type PluginInfo = {
   options: OptionInfo[];
 };
 
+export type Run = {
+  id: number;
+  kind: string;
+  target: string;
+  source: string;
+  state: string;
+  started: number;
+  ended: number | null;
+  summary: string;
+  output?: string;
+};
+
+export type Service = {
+  name: string;
+  image: string;
+  state: string;
+  health: string | null;
+  status: string;
+  stopped: boolean;
+  version: string | null;
+  latest: string | null;
+  update: boolean;
+  source: string | null;
+  notes: Note[];
+};
+
 export type SettingsView = {
   plugins: PluginInfo[];
   sections: Record<string, Record<string, unknown>>;
   channels: Channel[];
   appearance: Record<string, unknown>;
+};
+
+export type Stack = {
+  name: string;
+  label: string;
+  icon: string;
+  description: string;
+  dashboard: boolean;
+  auto_update: boolean;
+  services: Service[];
+  links: Link[];
+  running: number;
+  updates: number;
+  checked: number | null;
+};
+
+export type StackSettings = {
+  label?: string;
+  icon?: string;
+  description?: string;
+  dashboard?: boolean;
+  auto_update?: boolean;
+  links?: Record<string, LinkSettings>;
 };
 
 export type ValidationError = {

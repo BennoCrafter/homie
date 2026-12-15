@@ -9,6 +9,8 @@ import { path } from "./lib/router";
 import { Dashboard } from "./pages/Dashboard";
 import { Login } from "./pages/Login";
 import { SettingsPage } from "./pages/Settings";
+import { StackPage } from "./pages/Stack";
+import { StacksPage } from "./pages/Stacks";
 import { applyTheme } from "./state/appearance";
 
 export function App() {
@@ -47,6 +49,12 @@ export function App() {
           <Switch fallback={<p class="text-muted">Nothing here.</p>}>
             <Match when={page() === "/"}>
               <Dashboard />
+            </Match>
+            <Match when={path().startsWith("/stacks/")}>
+              <StackPage name={decodeURIComponent(path().split("/")[2])} />
+            </Match>
+            <Match when={page() === "/stacks"}>
+              <StacksPage />
             </Match>
             <Match when={page() === "/settings"}>
               <SettingsPage />

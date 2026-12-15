@@ -33,4 +33,14 @@ export const api = {
   saveChannels: (channels: S.Channel[]) => put<S.SettingsView>("/settings/channels", channels),
   saveAppearance: (appearance: Record<string, unknown>) => put<S.SettingsView>("/settings/appearance", appearance),
   test: (draft: S.Draft) => post<{ message: string }>("/settings/test", draft),
+
+  stacks: () => call<S.Stack[]>("/stacks"),
+  checkAll: () => post("/stacks/check"),
+  check: (stack: string) => post(`/stacks/${stack}/check`),
+  act: (target: string, action: Action) => post(`/stacks/${target}/do/${action}`),
+  saveStack: (stack: string, s: S.StackSettings) => put<S.Stack[]>(`/stacks/${stack}/settings`, s),
+  logsUrl: (target: string, tail = 300) => `/api/stacks/${target}/logs?tail=${tail}`,
+  run: (id: number) => call<S.Run>(`/runs/${id}`),
 };
+
+export type Action = "start" | "stop" | "restart" | "update" | "down";

@@ -24,7 +24,9 @@ def ts(s: dict) -> str:
             return obj(s)
         extra = s.get("additionalProperties")
         return f"Record<string, {ts(extra) if isinstance(extra, dict) else 'unknown'}>"
-    return {"string": "string", "integer": "number", "number": "number", "boolean": "boolean", "null": "null"}.get(t, "unknown")
+    return {"string": "string", "integer": "number", "number": "number", "boolean": "boolean", "null": "null"}.get(
+        t, "unknown"
+    )
 
 
 def obj(s: dict) -> str:

@@ -10,6 +10,7 @@ from homie.api import auth
 from homie.api.routes import auth as auth_routes
 from homie.api.routes import live as live_routes
 from homie.api.routes import settings as settings_routes
+from homie.api.routes import stacks as stacks_routes
 from homie.core import paths
 
 OPEN = ("/api/auth", "/api/hooks/", "/api/health")
@@ -44,7 +45,7 @@ def create_app(workers: list | None = None) -> FastAPI:
     def health() -> dict:
         return {"ok": True, "version": paths.VERSION}
 
-    for module in (auth_routes, settings_routes, live_routes):
+    for module in (auth_routes, settings_routes, stacks_routes, live_routes):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/{path:path}", include_in_schema=False)

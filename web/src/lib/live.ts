@@ -1,5 +1,6 @@
 // The one live stream (/api/live): the latest data per topic, kept in a store the whole UI reads from.
 import { createSignal, createStore } from "solid-js";
+import type { Run, Stack } from "./schema";
 
 export type HostStats = {
   cpu: number;
@@ -13,7 +14,10 @@ export type HostStats = {
   error?: string;
 };
 
-export const [live, setLive] = createStore<{ host?: HostStats; [topic: string]: unknown }>({});
+export const [live, setLive] = createStore<{ host?: HostStats; stacks?: Stack[]; runs?: Omit<Run, "output">[]; [topic: string]: unknown }>({});
+
+/** The run going on for a target right now (an update, a restart…), if any. */
+export const runningFor = (target: string) => live.runs?.find((r) => r.state === "running" && (r.target === target || r.target.startsWith(`${target}/`)));
 export const [connected, setConnected] = createSignal(false);
 
 type Listener = (topic: string, data: unknown) => void;

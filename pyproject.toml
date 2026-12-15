@@ -31,7 +31,7 @@ artifacts = ["homie/web"]  # the built UI (web/ builds into it), gitignored
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-exclude = ["web", "lib", "bin", "portal", "steps", "setup.py"]
+exclude = ["web", "lib", "bin", "portal", "steps", "setup.py", "tests/test_homie.py"]  # old code goes in slice 7
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
@@ -39,3 +39,6 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Argument", "typer.Option"]

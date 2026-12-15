@@ -1,0 +1,75 @@
+import os
+
+import pytest
+
+os.environ["HOMIE_DEMO"] = "1"
+
+from homie.core import docker, paths, settings  # noqa: E402
+from homie.stacks import actions, model, versions  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fake_stacks():
+    docker._backend = docker.Fake()
+    for stack in docker.Fake.STACKS:
+        (paths.APPS / stack).mkdir(parents=True, exist_ok=True)
+        (paths.APPS / stack / "compose.yml").write_text("# fake\n")
+    model._configs.clear()
+
+
+def test_routes_from_caddyfile(tmp_path):
+    caddyfile = tmp_path / "Caddyfile"
+    caddyfile.write_text(
+        "(proxy) {\n\treverse_proxy host.docker.internal:{args[0]}\n}\n"
+        "@jellyfin host jellyfin.example.com\nhandle @jellyfin {\n\timport proxy 8096\n}\n"
+        "@paper host paper.example.com\nhandle @paper {\n\treverse_proxy localhost:8001\n}\n"
+    )
+    settings.save_section("caddy", {"file": str(caddyfile), "domain": "example.com"})
+    assert model.routes() == {8096: "https://jellyfin.example.com", 8001: "https://paper.example.com"}
+    jelly = next(s for s in model.view() if s["name"] == "jellyfin")
+    assert jelly["links"][0]["url"] == "https://jellyfin.example.com"
+    settings.save_section("caddy", {"file": ""})
+
+
+def test_stack_view_groups_services_and_names_links():
+    media = next(s for s in model.view() if s["name"] == "media-stack")
+    assert [s["name"] for s in media["services"]] == ["gluetun", "qbittorrent", "prowlarr", "flaresolverr"]
+    assert [link["label"] for link in media["links"]] == ["gluetun :8090", "gluetun :9696", "gluetun :8013"]
+    settings.update(
+        {"stacks": {"media-stack": {"links": {"8090": {"label": "qBittorrent"}, "8013": {"hidden": True}}}}}
+    )
+    media = next(s for s in model.view() if s["name"] == "media-stack")
+    assert [link["label"] for link in media["links"]] == ["qBittorrent", "gluetun :9696"]
+    settings.update({"stacks": {}})
+
+
+def test_check_then_update_records_new_version():
+    seen = []
+    from homie import events
+
+    events.on(lambda name, data: seen.append((name, data.get("stack"))))
+    found = versions.check(["jellyfin"])
+    assert found["jellyfin/jellyfin"]["update"] is True
+    assert ("update.available", "jellyfin") in seen
+    assert actions.act("update", "jellyfin", echo=None)
+    assert ("update.done", "jellyfin") in seen
+    jelly = next(s for s in model.view() if s["name"] == "jellyfin")
+    assert jelly["services"][0]["version"] == "12.5" and not jelly["updates"]
+
+
+def test_stop_is_remembered_and_unknown_targets_fail():
+    assert actions.act("stop", "yamtrack/yamtrack", echo=None)
+    yam = next(s for s in model.view() if s["name"] == "yamtrack")
+    assert yam["services"][0]["stopped"] and yam["services"][0]["state"] == "exited"
+    actions.act("start", "yamtrack/yamtrack", echo=None)
+    with pytest.raises(ValueError, match="no stack"):
+        actions.act("restart", "nope", echo=None)
+    with pytest.raises(ValueError, match="no service"):
+        actions.act("restart", "yamtrack/nope", echo=None)
+
+
+def test_stacks_api(client):
+    r = client.get("/api/stacks")
+    assert r.status_code == 200 and {s["name"] for s in r.json()} >= {"media-stack", "jellyfin"}
+    assert client.post("/api/stacks/jellyfin/do/explode").status_code == 400
+    assert client.post("/api/stacks/nope/do/restart").status_code == 400

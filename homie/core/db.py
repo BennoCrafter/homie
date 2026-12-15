@@ -32,6 +32,8 @@ OUTPUT_KEEP = 20_000  # characters of a run's output kept
 RUNS_KEEP_DAYS = 90
 
 _local = threading.local()
+_init = threading.Lock()
+_ready: set[str] = set()  # database files whose schema is in place
 
 
 def conn() -> sqlite3.Connection:
@@ -39,10 +41,14 @@ def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
     if c is None:
         paths.STATE.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(paths.STATE / "homie.db", timeout=10, isolation_level=None)
+        file = str(paths.STATE / "homie.db")
+        c = sqlite3.connect(file, timeout=10, isolation_level=None, check_same_thread=False)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(SCHEMA)
+        with _init:  # threads starting together would race on creating the schema
+            if file not in _ready:
+                c.execute("PRAGMA journal_mode=WAL")
+                c.executescript(SCHEMA)
+                _ready.add(file)
         _local.conn = c
     return c
 
