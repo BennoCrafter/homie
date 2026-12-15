@@ -73,3 +73,21 @@ def test_stacks_api(client):
     assert r.status_code == 200 and {s["name"] for s in r.json()} >= {"media-stack", "jellyfin"}
     assert client.post("/api/stacks/jellyfin/do/explode").status_code == 400
     assert client.post("/api/stacks/nope/do/restart").status_code == 400
+
+
+def test_new_stack_and_route(tmp_path):
+    from homie.stacks import new
+
+    caddyfile = tmp_path / "Caddyfile"
+    caddyfile.write_text("(proxy) {\n\treverse_proxy host.docker.internal:{args[0]}\n}\n(apps) {\n\t# homie: routes\n\thandle {\n\t}\n}\n")
+    settings.save_section("caddy", {"file": str(caddyfile), "domain": "box.dev"})
+    said = []
+    new.new_stack("whoami", 8099, said.append)
+    assert (paths.APPS / "whoami" / "compose.yml").read_text().count('"8099:80"') == 1
+    text = caddyfile.read_text()
+    assert "\t@whoami host whoami.box.dev\n\thandle @whoami {\n\t\timport proxy 8099\n\t}\n\t# homie: routes" in text
+    new.add_route("whoami", 8099, said.append)  # again: no second block
+    assert caddyfile.read_text() == text and any("already" in s for s in said)
+    with pytest.raises(ValueError, match="exists"):
+        new.new_stack("whoami", 8099, said.append)
+    settings.save_section("caddy", {"file": ""})

@@ -82,3 +82,14 @@ def logs(target: str, follow: bool = typer.Option(False, "-f", "--follow"), tail
             print(line, end="")
     except KeyboardInterrupt:
         p.kill()
+
+
+@app.command()
+def new(name: str, port: int = typer.Argument(..., help="Host port for its web UI")) -> None:
+    """A new stack from a template (plus a Caddy route and docs page when those are set up)."""
+    from homie.stacks import new as n
+
+    try:
+        n.new_stack(name, port)
+    except ValueError as error:
+        raise typer.Exit(str(error)) from None

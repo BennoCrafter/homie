@@ -1,4 +1,5 @@
-# Push a tag like v0.2.0 (matching the VERSION file) to publish a release and point the formula at it.
+# Push a tag like v1.0.0 (matching the VERSION file) to publish a release and point the formula at it.
+# The release asset is the Python package with the built UI in homie/web, plus uv.lock.
 name: release
 
 on:
@@ -20,15 +21,33 @@ jobs:
       - name: Check VERSION matches the tag
         run: test "v$(git show "$GITHUB_REF_NAME:VERSION")" = "$GITHUB_REF_NAME"
 
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build the UI and the tarball
+        run: |
+          git checkout "$GITHUB_REF_NAME"
+          (cd web && pnpm install --frozen-lockfile && pnpm exec vite build)
+          version="${GITHUB_REF_NAME#v}"
+          tar czf "homie-$version.tar.gz" --exclude=__pycache__ pyproject.toml uv.lock VERSION README.md LICENSE homie
+          git checkout main
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag "homie-${GITHUB_REF_NAME#v}.tar.gz"
 
       - name: Point the formula at the release
         run: |
-          url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${GITHUB_REF_NAME}.tar.gz"
-          sha=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)
+          version="${GITHUB_REF_NAME#v}"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/homie-$version.tar.gz"
+          sha=$(sha256sum "homie-$version.tar.gz" | cut -d' ' -f1)
           sed -i -E "s|^  url \".*\"|  url \"$url\"|; s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/homie.rb
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

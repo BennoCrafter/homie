@@ -48,15 +48,17 @@ homie auto ls | run <name> [--dry] | new <name>
 homie notify test <channel>
 homie config get|set <key> [value]
 homie backup run|ls
-homie host doctor|stats|timemachine
+homie host setup|doctor|stats|timemachine|self-update
 homie init
 ```
 
 ## Install
 
-Nix only. homie is a flake: a package (Python env + built web UI) and a nix-darwin module
-(`services.homie.enable`). `homie init` writes `~/srv/host/flake.nix` for the machine (hostname, power, SSH,
-Homebrew casks, OrbStack, the homie agent). The Homebrew tap and `steps/` are dropped.
+Homebrew (decided 2026-12-15, replacing the nix plan: neither Mac has Nix and the setup is small). The release
+tarball is the Python package with the built UI and `uv.lock`; the formula depends on `uv`, and `bin/homie` runs
+`uv run --frozen` against that lock (one venv per version in ~/.local/share/homie). `homie host setup` applies the
+Mac's settings (Homebrew apps, power, hostname, SSH, ~/srv, the `homie serve` login agent, the HA VM if on);
+`homie host self-update` is `brew upgrade homie` plus a restart.
 
 ## Layout
 
@@ -74,5 +76,5 @@ tests/          pytest; web has vitest + one playwright smoke test against the f
 3. Automations: engine, triggers, built-in actions, notifiers, Automations page, run history
 4. Custom automations: sdk, `~/srv/automations`, editor, dry run, stop
 5. Chat: Agent SDK, homie tools, drawer + context, write-automation skill
-6. Host: nix-darwin module + `homie init` flake, route/docs stub, ha-vm, settings search polish
+6. Host: Homebrew + uv install, `homie host setup`, route/docs stub, ha-vm
 7. `migrate.py`, switch minibob, update homelab docs

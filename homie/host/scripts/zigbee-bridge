@@ -1,7 +1,7 @@
 #!/bin/sh
 # Serve the Zigbee dongle over TCP to Zigbee2MQTT in the HA VM (serial port tcp://<this Mac>:6638).
 # USB passthrough doesn't work: macOS's DriverKit serial driver keeps hold of the dongle.
-# Run by a KeepAlive LaunchAgent (steps/87-homeassistant.py); socat serves one client and exits, launchd restarts it.
+# Run by a KeepAlive LaunchAgent (the nix-darwin module, services.homie.homeassistant); socat serves one client and exits, launchd restarts it.
 set -eu
 PORT=6638
 BAUD=230400            # this dongle's EmberZNet firmware runs at 230400, not the usual 115200

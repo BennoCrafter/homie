@@ -1,6 +1,6 @@
 #!/bin/sh
 # Home Assistant OS VM in UTM. The Zigbee dongle stays on the Mac (see zigbee-bridge).
-# Runs from LaunchAgents (steps/87-homeassistant.py): UTM refuses scripting from SSH sessions,
+# Runs from LaunchAgents (the nix-darwin module (services.homie.homeassistant)): UTM refuses scripting from SSH sessions,
 # and utmctl is refused from LaunchAgents too, so everything goes through osascript.
 #
 #   ha-vm create   create the VM from $IMAGE (skipped if it exists)

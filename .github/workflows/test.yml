@@ -1,8 +1,28 @@
 name: test
 on: [push, pull_request]
 jobs:
-  test:
+  python:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest discover tests -v
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run ruff check homie tests && uv run ruff format --check homie tests
+      - run: uv run pytest -q
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
