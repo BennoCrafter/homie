@@ -15,6 +15,7 @@ import { SettingsPage } from "./pages/Settings";
 import { StackPage } from "./pages/Stack";
 import { StacksPage } from "./pages/Stacks";
 import { applyTheme } from "./state/appearance";
+import { loadDashboard } from "./state/dashboard";
 import { isAdmin, isUser, loadMe, me } from "./state/me";
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
 
   onSettled(() => {
     applyTheme();
+    loadDashboard();
     loadMe()
       .then(() => connect())
       .finally(() => setReady(true));

@@ -14,7 +14,7 @@ export type HostStats = {
   error?: string;
 };
 
-export const [live, setLive] = createStore<{ host?: HostStats; stacks?: Stack[]; runs?: Omit<Run, "output">[]; [topic: string]: unknown }>({});
+export const [live, setLive] = createStore<{ host?: HostStats; stacks?: Stack[]; checking?: string[]; runs?: Omit<Run, "output">[]; [topic: string]: unknown }>({});
 
 /** The run going on for a target right now (an update, a restart…), if any. */
 export const runningFor = (target: string) => live.runs?.find((r) => r.state === "running" && (r.target === target || r.target.startsWith(`${target}/`)));

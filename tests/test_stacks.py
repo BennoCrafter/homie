@@ -25,9 +25,9 @@ def test_routes_from_caddyfile(tmp_path):
         "@paper host paper.example.com\nhandle @paper {\n\treverse_proxy localhost:8001\n}\n"
     )
     settings.save_section("caddy", {"file": str(caddyfile), "domain": "example.com"})
-    assert model.routes() == {8096: "https://jellyfin.example.com", 8001: "https://paper.example.com"}
+    assert model.routes() == {8096: "http://jellyfin.example.com", 8001: "http://paper.example.com"}
     jelly = next(s for s in model.view() if s["name"] == "jellyfin")
-    assert jelly["links"][0]["url"] == "https://jellyfin.example.com"
+    assert jelly["links"][0]["url"] == "http://jellyfin.example.com"
     settings.save_section("caddy", {"file": ""})
 
 

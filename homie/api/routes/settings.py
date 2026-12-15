@@ -150,12 +150,22 @@ def test(draft: Draft) -> dict[str, str]:
     return {"message": cls(values).test()}
 
 
+class Layout(BaseModel):
+    """How the dashboard is arranged: tile order (stack names, "link:<name>"), hidden tiles, groups in order, size."""
+
+    order: list[str] = []
+    hidden: list[str] = []
+    groups: list[str] = []
+    size: str = "normal"  # compact, normal, large
+
+
 class Dashboard(BaseModel):
-    """What a guest sees besides the stacks: the heading and the extra links."""
+    """What a guest sees besides the stacks: the heading, the extra links and the layout."""
 
     name: str
     appearance: dict[str, Any]
     links: list[DashboardLink]
+    layout: Layout
 
 
 @dashboard_router.get("/dashboard")
@@ -165,4 +175,13 @@ def dashboard() -> Dashboard:
         name=settings.section("server")["name"],
         appearance=s["appearance"],
         links=[DashboardLink(**x) for x in s["links"]],
+        layout=Layout(**s.get("layout", {})),
     )
+
+
+@router.put("/layout")
+def save_layout(layout: Layout) -> Layout:
+    if layout.size not in ("compact", "normal", "large"):
+        raise ValueError("size is compact, normal or large")
+    settings.update({"layout": layout.model_dump()}, "Dashboard layout")
+    return layout

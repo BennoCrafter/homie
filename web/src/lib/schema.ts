@@ -87,6 +87,7 @@ export type Dashboard = {
   name: string;
   appearance: Record<string, unknown>;
   links: DashboardLink[];
+  layout: Layout;
 };
 
 export type DashboardLink = {
@@ -106,6 +107,13 @@ export type Draft = {
 
 export type HTTPValidationError = {
   detail?: ValidationError[];
+};
+
+export type Layout = {
+  order?: string[];
+  hidden?: string[];
+  groups?: string[];
+  size?: string;
 };
 
 export type Link = {

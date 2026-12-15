@@ -43,6 +43,12 @@ class Caddy(Section):
             placeholder="~/srv/apps/caddy/Caddyfile",
         ),
         Option("domain", "Domain", "", "Apps get <name>.<domain>.", placeholder="minibob.example.com"),
+        Option(
+            "https",
+            "Links use https",
+            False,
+            "Only when Caddy has certificates for the domain; else links are http://.",
+        ),
     )
 
 

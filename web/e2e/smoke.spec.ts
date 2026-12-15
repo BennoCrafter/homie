@@ -9,8 +9,15 @@ test("first admin, a stack's tab, an update, an automation run", async ({ page }
   // dashboard: type anywhere to find a tile
   await expect(page.getByText("jellyfin", { exact: true }).first()).toBeVisible();
   await page.keyboard.type("jelly");
-  await expect(page.getByPlaceholder("Type to find… (Enter opens)")).toHaveValue("jelly");
-  await expect(page.locator(".tile.is-first")).toContainText("jellyfin");
+  await expect(page.getByText("Enter opens · Esc clears")).toBeVisible();
+  await expect(page.locator(".is-first")).toContainText("jellyfin");
+  await page.keyboard.press("Escape");
+
+  // edit mode: hide a tile, it's gone after Done
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.locator(".card", { hasText: "pigeon" }).getByRole("button", { name: "Hide" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".card", { hasText: "pigeon" })).toHaveCount(0);
 
   // the service's own tab: update it
   await page.goto("/stacks/jellyfin/jellyfin");

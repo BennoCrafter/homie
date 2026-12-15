@@ -25,8 +25,12 @@ export function StackIcon(props: { icon: string; name: string; label: string; si
       when={!failed()}
       fallback={
         <div
-          class={`${size()} flex shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white`}
-          style={{ background: `oklch(0.62 0.13 ${hue(props.name)})` }}
+          class={`${size()} flex shrink-0 items-center justify-center rounded-xl text-lg font-extrabold`}
+          style={{
+            // a soft tint with the letter in a deeper shade of it: calm next to real logos, in light and dark
+            background: `color-mix(in oklab, oklch(0.75 0.09 ${hue(props.name)}) 28%, var(--panel))`,
+            color: `oklch(0.55 0.11 ${hue(props.name)})`,
+          }}
           aria-hidden="true"
         >
           {props.label[0]?.toUpperCase()}

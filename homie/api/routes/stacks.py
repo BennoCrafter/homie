@@ -93,6 +93,19 @@ def check_all() -> dict[str, bool]:
     return {"started": True}
 
 
+@router.post("/stacks/update-all")
+def update_all() -> dict[str, bool]:
+    """Update every stack that has an update, one after the other."""
+
+    def run():
+        for s in model.view():
+            if s["updates"]:
+                actions.act("update", s["name"], "portal", echo=None)
+
+    _background(run)
+    return {"started": True}
+
+
 @router.post("/stacks/{target:path}/check")
 def check(target: str) -> dict[str, bool]:
     stack, _ = model.require(target)
@@ -113,7 +126,8 @@ def act(target: str, action: str) -> dict[str, bool]:
 @router.put("/stacks/{stack}/settings")
 def save_settings(stack: str, body: StackSettings) -> list[Stack]:
     model.require(stack)
-    all_ = settings.load()["stacks"] | {stack: body.model_dump()}
+    current = settings.load()["stacks"].get(stack, {})
+    all_ = settings.load()["stacks"] | {stack: current | body.model_dump(exclude_unset=True)}  # only what was sent
     settings.update({"stacks": all_}, f"{stack}: portal settings")
     actions.publish_stacks()
     return stacks()

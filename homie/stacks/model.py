@@ -62,12 +62,13 @@ def routes() -> dict[int, str]:
     if not path or not path.is_file():
         return {}
     text = path.read_text()
+    scheme = "https" if settings.section("caddy")["https"] else "http"
     out = {}
     for matcher, host in re.findall(r"@(\S+)\s+host\s+(\S+)", text):
         block = re.search(rf"handle\s+@{re.escape(matcher)}\s*\{{([^}}]*)\}}", text)
         port = block and re.search(r"(?:import\s+proxy\s+|reverse_proxy\s+\S*?:)(\d+)", block[1])
         if port:
-            out[int(port[1])] = f"https://{host}"
+            out[int(port[1])] = f"{scheme}://{host}"
     return out
 
 

@@ -1,5 +1,8 @@
 // Every stack as a card in a grid; open one for its services. Type anywhere (or ⌘F) to filter.
 import { createSignal, For, Show } from "solid-js";
+import { act } from "../components/stacks/act";
+import { confirm } from "../components/ui/confirm";
+import { ago } from "../lib/format";
 import { StackIcon } from "../components/stacks/StackIcon";
 import { DOT, serviceTone, stackTone } from "../components/stacks/status";
 import { Button } from "../components/ui/Button";
@@ -15,15 +18,15 @@ import { isAdmin } from "../state/me";
 
 export function StacksPage() {
   const [filter, setFilter] = createSignal("");
-  const [checking, setChecking] = createSignal(false);
+  const checking = (name?: string) => (name ? (live.checking ?? []).includes(name) : (live.checking ?? []).length > 0);
   let box: HTMLInputElement | undefined;
   typeToSearch(() => box, setFilter);
   const shown = () => rank(filter(), live.stacks ?? [], (s) => `${s.label} ${s.name} ${s.services.map((x) => `${x.name} ${x.image}`).join(" ")}`);
   const updates = () => (live.stacks ?? []).reduce((n, s) => n + s.updates, 0);
-  const checkAll = async () => {
-    setChecking(true);
-    await api.checkAll().catch((e) => toast(e.message, "error"));
-    setTimeout(() => setChecking(false), 4000); // results arrive on the live stream
+  const checkAll = () => api.checkAll().catch((e) => toast(e.message, "error"));
+  const updateAll = async () => {
+    if (await confirm({ title: `Update ${updates()} services?`, body: "Every stack with an update is pulled and recreated, one after the other.", action: "Update all" }))
+      api.updateAll().catch((e) => toast(e.message, "error"));
   };
 
   return (
@@ -49,8 +52,13 @@ export function StacksPage() {
           </label>
           <Show when={isAdmin()}>
             <Button onClick={checkAll} disabled={checking()}>
-              {checking() ? <span class="spinner" /> : <Icon name="refresh" class="size-3.5" />} Check
+              {checking() ? <span class="spinner" /> : <Icon name="refresh" class="size-3.5" />} {checking() ? "Checking…" : "Check all"}
             </Button>
+            <Show when={updates()}>
+              <Button variant="primary" onClick={updateAll} disabled={(live.runs ?? []).some((r) => r.state === "running" && r.kind === "update")}>
+                <Icon name="download" class="size-3.5" /> Update all
+              </Button>
+            </Show>
           </Show>
         </div>
       </div>
@@ -66,12 +74,8 @@ export function StacksPage() {
                     {s.running}/{s.services.length} running
                   </div>
                 </div>
-                <Show when={runningFor(s.name)} fallback={
-                  <Show when={s.updates}>
-                    <span class="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">{s.updates} update{s.updates > 1 ? "s" : ""}</span>
-                  </Show>
-                }>
-                  <span class="spinner text-primary" />
+                <Show when={s.updates}>
+                  <span class="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">{s.updates} update{s.updates > 1 ? "s" : ""}</span>
                 </Show>
                 <span class={`size-2 shrink-0 rounded-full ${DOT[stackTone(s)]}`} />
               </div>
@@ -85,6 +89,36 @@ export function StacksPage() {
                     </span>
                   )}
                 </For>
+              </div>
+              <div class="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2 text-xs text-muted">
+                <Show when={runningFor(s.name)} fallback={
+                  <Show when={checking(s.name)} fallback={<span>{s.checked ? `checked ${ago(s.checked)}` : "not checked yet"}</span>}>
+                    <span class="flex items-center gap-1.5 text-primary"><span class="spinner" /> checking for updates…</span>
+                  </Show>
+                }>
+                  {(r) => <span class="flex items-center gap-1.5 text-primary"><span class="spinner" /> {r().kind}…</span>}
+                </Show>
+                <Show when={isAdmin()}>
+                  <span class="flex gap-1">
+                    <Show when={s.updates && !runningFor(s.name)}>
+                      <button
+                        type="button"
+                        class="relative z-10 cursor-pointer rounded-md px-2 py-0.5 font-semibold text-primary hover:bg-primary-soft"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); act(s.name, "update"); }}
+                      >
+                        Update
+                      </button>
+                    </Show>
+                    <button
+                      type="button"
+                      class="relative z-10 cursor-pointer rounded-md px-2 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-50"
+                      disabled={checking(s.name)}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); api.check(s.name).catch((err) => toast(err.message, "error")); }}
+                    >
+                      Check
+                    </button>
+                  </span>
+                </Show>
               </div>
             </a>
           )}

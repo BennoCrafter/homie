@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { api } from "../lib/api";
 import { connected } from "../lib/live";
 import { link, path } from "../lib/router";
+import { dashboard, look } from "../state/dashboard";
 import { isAdmin, isUser, me } from "../state/me";
 import { ChatDrawer } from "./chat/ChatDrawer";
 import { Icon, type IconName } from "./ui/Icon";
@@ -20,9 +21,10 @@ const NAV: { href: string; label: string; icon: IconName; who: () => boolean }[]
 export function Shell(props: { children: JSX.Element }) {
   const [menu, setMenu] = createSignal(false);
   const active = (href: string) => (href === "/" ? path() === "/" : path().startsWith(href));
+  // the server's own logo and name when the dashboard has them (Settings → Dashboard), else homie's
   const logo = (size: string) => (
     <a href="/" onClick={(e) => { setMenu(false); link(e); }} class="flex items-center gap-2 font-extrabold tracking-tight transition-opacity hover:opacity-80">
-      <img src="/favicon.svg" alt="" class={size} /> homie
+      <img src={look().logo || "/favicon.svg"} alt="" class={`${size} rounded-lg object-contain`} /> {look().title || dashboard()?.name || "homie"}
     </a>
   );
   const nav = () => (

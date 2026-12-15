@@ -15,7 +15,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from homie import events
+from homie import events, live
 from homie.core import db, docker, paths
 from homie.stacks import model
 
@@ -152,11 +152,24 @@ def check_stack(stack: str) -> dict[str, dict]:
     return out
 
 
+_busy: set[str] = set()
+
+
+def _checking(stacks: list[str], on: bool) -> None:
+    """The stacks being checked right now, on the "checking" topic (the Stacks page shows a spinner)."""
+    (_busy.update if on else _busy.difference_update)(stacks)
+    live.publish("checking", sorted(_busy))
+
+
 def check(stacks: list[str] | None = None) -> dict[str, dict]:
     """Check stacks (default: all), store the results, and emit update.available for each newly found update."""
     stacks = stacks or model.names()
-    with ThreadPoolExecutor(WORKERS) as pool:
-        found = {k: v for batch in pool.map(check_stack, stacks) for k, v in batch.items()}
+    _checking(stacks, True)
+    try:
+        with ThreadPoolExecutor(WORKERS) as pool:
+            found = {k: v for batch in pool.map(check_stack, stacks) for k, v in batch.items()}
+    finally:
+        _checking(stacks, False)
     before = db.get("versions", {})
     # drop services that are gone from the checked stacks
     kept = {k: v for k, v in before.items() if k.split("/")[0] not in stacks}
