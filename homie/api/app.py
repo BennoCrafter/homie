@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -49,9 +50,16 @@ def create_app(workers: list | None = None) -> FastAPI:
     async def bad_input(_: Request, error: ValueError):
         return JSONResponse({"detail": str(error)}, status_code=400)
 
+    cached: dict = {}
+
     @app.get("/api/health")
     def health() -> dict:
-        return {"ok": True, "version": paths.VERSION}
+        """No login: the version and the health checks (the docs site's start page shows them). Checked once a minute."""
+        if time.time() - cached.get("checkedAt", 0) > 60:
+            from homie.host import health as h
+
+            cached.update(checkedAt=int(time.time()), checks=h.checks())
+        return {"ok": True, "version": paths.VERSION, **cached}
 
     for module in (
         auth_routes,

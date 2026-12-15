@@ -214,7 +214,7 @@ def context_text(items: list[dict]) -> str:
                     f"Run {item['id']} ({r[0]['kind']} {r[0]['target']}, {r[0]['state']}: {r[0]['summary']}), output:\n{r[0]['output'][-6000:]}"
                 )
         elif item.get("kind") == "page":
-            parts.append(f"The user is on the portal page {item.get('id')}.")
+            parts.append(f"The user is looking at the page {item.get('label', '')!r} ({item.get('id')}).")
     return "\n\n".join(parts)
 
 

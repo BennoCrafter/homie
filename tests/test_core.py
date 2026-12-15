@@ -66,3 +66,8 @@ def test_live_snapshot_reaches_new_subscribers():
 
     lines = asyncio.run(snapshot())
     assert '"topic":"host"' in lines and "transient" not in lines
+
+
+def test_health_is_public_with_checks():
+    r = TestClient(create_app()).get("/api/health")
+    assert r.status_code == 200 and {"version", "checkedAt", "checks"} <= set(r.json())
