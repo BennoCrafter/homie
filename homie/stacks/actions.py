@@ -118,6 +118,8 @@ def watch(stop: threading.Event) -> None:
             except Exception:
                 stop.wait(5)
 
+    if not docker.backend().ready():  # after a restart: OrbStack provides Docker and may not be open yet
+        subprocess.run(["open", "-ga", "OrbStack"], capture_output=True)
     threading.Thread(target=listen, daemon=True, name="docker-events").start()
     if not db.get("versions"):  # first start: know the versions without waiting for the nightly check
         threading.Thread(target=lambda: (versions.check(), publish_stacks()), daemon=True).start()

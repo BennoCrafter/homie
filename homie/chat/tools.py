@@ -139,8 +139,12 @@ TOOLS = [
 ]
 
 
-def server():
-    return create_sdk_mcp_server("homie", tools=TOOLS)
+READ_ONLY = [list_stacks, stack_logs, host_health, list_automations, recent_runs]  # for guests and users
 
 
-ALLOWED = [f"mcp__homie__{t.name}" for t in TOOLS]
+def server(read_only: bool = False):
+    return create_sdk_mcp_server("homie", tools=READ_ONLY if read_only else TOOLS)
+
+
+def allowed(read_only: bool = False) -> list[str]:
+    return [f"mcp__homie__{t.name}" for t in (READ_ONLY if read_only else TOOLS)]

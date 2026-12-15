@@ -104,3 +104,30 @@ def test_stop_interrupts_a_hanging_turn(monkeypatch):
     chat_id = asyncio.run(go())
     assert not session.busy(chat_id)
     assert session.history(chat_id)[-1] | {"n": 0} == {"kind": "done", "cost": None, "stopped": True, "n": 0}
+
+
+def test_real_clients_build_for_both_modes():
+    """make_client is replaced in the other tests; this one builds the real options (no Claude process starts)."""
+    for read_only in (True, False):
+        client = session.make_client("x", None, read_only)
+        assert client.options.mcp_servers["homie"]
+        assert ("Read" in client.options.allowed_tools) == read_only
+        assert any("stack_action" in t for t in client.options.allowed_tools) != read_only
+
+
+def test_a_failing_start_shows_as_an_error(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("claude is missing")
+
+    monkeypatch.setattr(session, "make_client", broken)
+
+    async def go():
+        chat_id = session.new_chat("broken", "admin")
+        await session.send(chat_id, "hi", [], admin=True)
+        await session._open[chat_id].task
+        return chat_id
+
+    chat_id = asyncio.run(go())
+    assert (
+        session.history(chat_id)[-1]["kind"] == "error" and "claude is missing" in session.history(chat_id)[-1]["text"]
+    )

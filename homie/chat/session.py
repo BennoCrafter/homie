@@ -145,10 +145,10 @@ class Chat:
 
     async def send(self, text: str) -> None:
         self.last_used = time.time()
-        await self.ensure()
-        await self.client.query(text)
         watchdog = asyncio.create_task(self._watch_tools())
-        try:
+        try:  # every failure, starting Claude too, ends up in the chat as an error
+            await self.ensure()
+            await self.client.query(text)
             await self._receive()
         except Exception as error:  # the Claude process died: say so and start a fresh one next time
             _entry(self.id, {"kind": "error", "text": f"{type(error).__name__}: {error}"})
