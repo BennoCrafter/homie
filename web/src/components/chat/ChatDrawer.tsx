@@ -1,5 +1,5 @@
 // Claude in a side drawer on every page. What you're looking at is attached as context; tool calls show as cards.
-import { createSignal, For, Match, onSettled, Show, Switch as Case } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch as Case } from "solid-js";
 import { api, type ChatInfo } from "../../lib/api";
 import { ago } from "../../lib/format";
 import { markdown } from "../../lib/markdown";
@@ -18,6 +18,11 @@ export function ChatDrawer() {
   const [text, setText] = createSignal("");
   const [history, setHistory] = createSignal<ChatInfo[] | null>(null);
   let scroller!: HTMLDivElement;
+  let field: HTMLTextAreaElement | undefined;
+  // opening the drawer (⌘K or the button) puts the cursor in the message field
+  createEffect(chatOpen, (open) => {
+    if (open) setTimeout(() => field?.focus(), 60);
+  });
   const toEnd = () => queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
 
   onSettled(() => {
@@ -147,6 +152,7 @@ export function ChatDrawer() {
             </Show>
             <div class="flex items-end gap-2">
               <textarea
+                ref={field}
                 class="max-h-40 min-h-10 flex-1 resize-none rounded-lg border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-primary"
                 rows={1}
                 placeholder="Ask Claude…"
