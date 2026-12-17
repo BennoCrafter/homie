@@ -44,6 +44,7 @@ class Context:
         self.dry_run = dry_run
         self.stop = stop
         self.log = log
+        self.card: dict | None = None  # the notification laid out (see homie.notifiers), if the action makes one
 
     def check(self) -> None:
         """Raise Stopped if the run should end; long loops call it between steps."""
@@ -104,10 +105,10 @@ class Action(plugins.Plugin):
 
 
 def format_message(template: str, data: dict[str, Any]) -> str:
-    """`{stack} is down` with the event's fields; unknown fields stay as written."""
+    """`{stack} is down` with the event's fields; unknown fields stay as written, empty ones are "?"."""
 
     class Keep(dict):
         def __missing__(self, key: str) -> str:
             return "{" + key + "}"
 
-    return template.format_map(Keep(data))
+    return template.format_map(Keep({k: "?" if v is None else v for k, v in data.items()}))

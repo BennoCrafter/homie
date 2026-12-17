@@ -3,6 +3,7 @@ a fake. backend() picks: the real CLI, or Fake when HOMIE_DEMO is set."""
 
 import json
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -13,6 +14,22 @@ from homie.core import paths
 VERSION_LABEL = "org.opencontainers.image.version"
 SOURCE_LABEL = "org.opencontainers.image.source"
 COMPOSE_NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+
+
+def image_version(image: str, config: dict) -> str | None:
+    """The version an image says it is: its version label, else the env var official images set (PG_VERSION in
+    postgres, VALKEY_VERSION in valkey), trimmed to the number ("18.7-1.pgdg13+5" → "18.7")."""
+    if version := (config.get("Labels") or {}).get(VERSION_LABEL):
+        return version
+    name = image.split("@")[0].rsplit("/", 1)[-1].split(":")[0].lower()
+    for entry in config.get("Env") or []:
+        key, _, value = entry.partition("=")
+        prefix = key.removesuffix("_VERSION").lower()
+        # the env var names the image: VALKEY_ for valkey, PG_ for postgres (its letters in order, same start)
+        if key.endswith("_VERSION") and prefix and name[0] == prefix[0] and re.search(".*".join(prefix), name):
+            if m := re.match(r"v?\d+(?:\.\d+)*", value):
+                return m[0]
+    return None
 
 
 class Docker(Protocol):
@@ -181,9 +198,8 @@ class Real:
         info = _json("image", "inspect", image, "--format", "{{json .}}")
         if not info:
             return None, []
-        labels = (info.get("Config") or {}).get("Labels") or {}
         digests = [d.split("@", 1)[1] for d in info.get("RepoDigests") or [] if "@" in d]
-        return labels.get(VERSION_LABEL) or info["Id"].split(":")[-1][:12], digests
+        return image_version(image, info.get("Config") or {}) or info["Id"].split(":")[-1][:12], digests
 
     def remote_image(self, image: str) -> tuple[str | None, str | None, str | None]:
         info = _json("buildx", "imagetools", "inspect", image, "--format", "{{json .}}")
@@ -193,8 +209,8 @@ class Real:
         config = info.get("image") or info.get("Image") or {}
         if "config" not in config:  # multi-platform: one config per platform, labels are the same
             config = next(iter(config.values()), {}) if config else {}
-        labels = (config.get("config") or {}).get("Labels") or {}
-        return labels.get(VERSION_LABEL), digest, labels.get(SOURCE_LABEL)
+        config = config.get("config") or {}
+        return image_version(image, config), digest, (config.get("Labels") or {}).get(SOURCE_LABEL)
 
 
 class Fake:

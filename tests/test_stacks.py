@@ -104,3 +104,26 @@ def test_icons_only_when_they_exist():
     assert icons.resolve("tree", "xmas-mapper") == ""  # a name dashboard-icons doesn't have
     assert icons.resolve("lucide:tree", "x") == "lucide:tree"
     assert icons.resolve("/icons/bob.png", "x") == "/icons/bob.png"
+
+
+def test_version_from_label_or_the_images_env():
+    from homie.core.docker import image_version
+
+    assert image_version("ghcr.io/x/app:latest", {"Labels": {"org.opencontainers.image.version": "3.6.1"}}) == "3.6.1"
+    pg = {"Env": ["GOSU_VERSION=1.20", "PG_MAJOR=18", "PG_VERSION=18.7-1.pgdg13+5"]}
+    assert image_version("docker.io/library/postgres:18", pg) == "18.7"
+    assert image_version("valkey/valkey:9-alpine", {"Env": ["VALKEY_VERSION=9.2.1"]}) == "9.2.1"
+    assert image_version("postgres:18", {"Env": ["GOSU_VERSION=1.20"]}) is None
+
+
+def test_updates_are_one_event_per_stack_and_say_what_changes():
+    from homie import events
+
+    seen = []
+    events.on(lambda name, data: name == "update.available" and seen.append(data))
+    versions.check(["paperless-ngx"])
+    event = next(d for d in seen if d["stack"] == "paperless-ngx")
+    assert event["changes"] == "webserver 3.5.1 → 3.6.1"
+    assert versions.change("db", {"version": "18.7", "latest": None, "image": "docker.io/library/postgres:18"}) == (
+        "db: new build of postgres:18 (18.7)"
+    )

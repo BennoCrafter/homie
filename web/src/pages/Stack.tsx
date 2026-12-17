@@ -159,7 +159,7 @@ function ServiceTab(props: { stack: string; service: Service }) {
       <Show when={s().update && s().notes.length}>
         <section class="card p-5">
           <h2 class="mb-3 font-bold">
-            What's new <span class="font-mono text-sm font-normal text-muted">{s().version} → {s().latest}</span>
+            What's new <span class="font-mono text-sm font-normal text-muted">{s().version} → {s().latest ?? "new build"}</span>
           </h2>
           <div class="flex flex-col gap-2">
             <For each={s().notes}>

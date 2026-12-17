@@ -217,3 +217,38 @@ def test_code_api_refuses_broken_files(client):
     template = client.get("/api/automations/code/fresh").json()["source"]
     r = client.put("/api/automations/code/fresh", json={"source": template})
     assert r.status_code == 200 and any(f["name"] == "fresh" and f["error"] is None for f in r.json())
+
+
+def test_update_messages_are_laid_out_per_service():
+    from homie.automations.actions.basic import event_card
+    from homie.notifiers.pigeon import LAYOUT, layout
+
+    updates = [
+        {
+            "service": "webserver",
+            "version": "3.5.1",
+            "latest": "3.6.1",
+            "change": "webserver 3.5.1 → 3.6.1",
+            "source": "https://github.com/paperless-ngx/paperless-ngx",
+            "notes": [{"title": "v3.6.1", "url": "https://x"}],
+        },
+        {
+            "service": "db",
+            "version": "18.7",
+            "latest": None,
+            "change": "db: new build of postgres:18 (18.7)",
+            "source": None,
+            "notes": [],
+        },
+    ]
+    card = event_card({"name": "update.available", "stack": "paperless-ngx", "updates": updates}, "")
+    assert card["title"] == "Updates for paperless-ngx" and card["status"] == "update"
+    assert [s["heading"] for s in card["sections"]] == ["webserver · `3.5.1 → 3.6.1`", "db · new build"]
+    assert "None" not in str(card)
+    message = layout(card)
+    assert message["flags"] == LAYOUT
+    texts = [b["content"] for b in message["components"][0]["components"] if "content" in b]
+    assert texts[0] == "## ⬆️ Updates for paperless-ngx\n2 services have something newer."
+    assert "[v3.6.1](https://x)" in texts[1]
+    big = layout({"title": "t", "sections": [{"heading": "h", "text": "x" * 9000}]})
+    assert sum(len(b.get("content", "")) for b in big["components"][0]["components"]) <= 4000

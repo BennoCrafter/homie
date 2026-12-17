@@ -73,7 +73,7 @@ def act(action: str, target: str, source: str = "cli", echo: Callable[[str], Non
 def _update(stack: str, members: list[str], run: Run) -> tuple[bool, str]:
     """Pull and recreate. A stack that is its own git clone is pulled with git and rebuilt from that source."""
     target = f"{stack}/{members[0]}" if members else stack
-    before = {k: v.get("version") for k, v in db.get("versions", {}).items()}
+    before = db.get("versions", {})
     d = docker.backend()
     ok = True
     if versions.is_clone(stack):
@@ -90,11 +90,15 @@ def _update(stack: str, members: list[str], run: Run) -> tuple[bool, str]:
         return False, "failed"
     versions.record_builds(stack, members)
     after = versions.check([stack])
-    changed = [
-        f"{k.split('/', 1)[1]} {before.get(k) or '?'} → {v['version']}"
-        for k, v in after.items()
-        if (not members or k.split("/", 1)[1] in members) and before.get(k) != v["version"]
-    ]
+    changed = []
+    for k, v in after.items():
+        was = before.get(k, {})
+        if members and k.split("/", 1)[1] not in members:
+            continue
+        if was.get("version") != v["version"]:
+            changed.append(f"{k.split('/', 1)[1]} {was.get('version') or '?'} → {v['version']}")
+        elif was.get("update") and not v["update"]:  # same version, newer image: a rebuild
+            changed.append(f"{k.split('/', 1)[1]} {v['version']} (new build)")
     summary = ", ".join(changed) or "already up to date"
     events.emit("update.done", stack=stack, target=target, summary=summary)
     return True, summary

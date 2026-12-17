@@ -23,7 +23,7 @@ class HomeAssistant(Notifier):
         ),
     )
 
-    def send(self, title: str, message: str, source: str) -> None:
+    def send(self, title: str, message: str, source: str, card: dict | None = None) -> None:
         if not self.values["url"] or not self.values["token"]:
             raise ValueError("URL and access token are needed")
         request = urllib.request.Request(

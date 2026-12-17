@@ -4,7 +4,8 @@ Three ways a service is installed:
   image      registry image: newer when the registry's digest for the tag isn't among the local ones
   git build  `build: https://github.com/o/r.git#ref`: newer when the ref's head isn't the commit homie built from
   clone      `build: .` in a stack folder that is its own git clone: newer when upstream has commits it lacks
-Results live in SQLite ("versions": {"stack/service": {version, latest, update, source, notes}}).
+Results live in SQLite ("versions": {"stack/service": {version, latest, update, source, notes, image}}).
+An update with no `latest` is a rebuild: the tag (postgres:18) points at a new image of the same version.
 """
 
 import calendar
@@ -98,6 +99,7 @@ def image_info(image: str, previous: dict) -> dict:
         "latest": latest if newer and latest != version else None,
         "update": newer,
         "source": source,
+        "image": image,
     }
     # GitHub allows 60 API calls an hour without a token: fetch notes again only when something changed
     same = all(previous.get(k) == v for k, v in info.items()) and "notes" in previous
@@ -176,13 +178,46 @@ def check(stacks: list[str] | None = None) -> dict[str, dict]:
     db.put("versions", kept | found)
     for stack in stacks:
         db.put(f"checked:{stack}", int(time.time()))
+    new: dict[str, list[dict]] = {}
     for key, info in found.items():
         if info["update"] and not before.get(key, {}).get("update"):
             stack, service = key.split("/", 1)
-            events.emit(
-                "update.available", stack=stack, service=service, version=info["version"], latest=info["latest"]
-            )
+            new.setdefault(stack, []).append(update_of(service, info))
+    for stack, updates in new.items():  # one event per stack, so one message for its services together
+        one = updates[0] if len(updates) == 1 else {}
+        events.emit(
+            "update.available",
+            stack=stack,
+            service=", ".join(u["service"] for u in updates),
+            version=one.get("version"),
+            latest=one.get("latest"),
+            changes=", ".join(u["change"] for u in updates),
+            updates=updates,
+        )
     return found
+
+
+def change(service: str, info: dict) -> str:
+    """What the update is, in a few words: "webserver 3.5.1 → 3.6.1", "db: new build of postgres:18 (18.7)"."""
+    if info.get("latest"):
+        return f"{service} {info['version'] or '?'} → {info['latest']}"
+    image = (info.get("image") or "").split("@")[0].removeprefix("docker.io/").removeprefix("library/")
+    if image and info.get("version") and re.match(r"v?\d", info["version"]):
+        return f"{service}: new build of {image} ({info['version']})"
+    return f"{service}: new build of {image}" if image else f"{service}: newer commits"
+
+
+def update_of(service: str, info: dict) -> dict:
+    """An update as events and notifications carry it."""
+    notes = [{"title": n.get("title", ""), "url": n.get("url")} for n in info.get("notes") or []]
+    return {
+        "service": service,
+        "version": info.get("version"),
+        "latest": info.get("latest"),
+        "change": change(service, info),
+        "source": info.get("source"),
+        "notes": notes[:5],
+    }
 
 
 def record_builds(stack: str, services: list[str]) -> None:

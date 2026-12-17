@@ -156,12 +156,13 @@ def _run(a: dict, source: str, event: dict, dry_run: bool, stop_flag: threading.
     timer = threading.Timer(a.get("timeout_min", 60) * 60, stop_flag.set)
     timer.daemon = True
     timer.start()
-    ok, summary = False, ""
+    ok, summary, ctx = False, "", None
     try:
         if dry_run:
             run.line("dry run: commands are shown, not run")
         action = instance(a, "action")
-        summary = action.run(Context(a["name"], action.values, event, run.line, stop_flag, dry_run)) or ""
+        ctx = Context(a["name"], action.values, event, run.line, stop_flag, dry_run)
+        summary = action.run(ctx) or ""
         ok = True
     except Stopped:
         summary = "stopped" if not timer.finished.is_set() else f"stopped after {a.get('timeout_min', 60)} min"
@@ -179,8 +180,23 @@ def _run(a: dict, source: str, event: dict, dry_run: bool, stop_flag: threading.
     if not dry_run and (a.get("notify_on") == "always" or (a.get("notify_on", "failure") == "failure" and not ok)):
         channels = [c["id"] for c in settings.load()["channels"]] if a.get("outputs") is None else a["outputs"]
         body = summary if ok else f"Failed: {summary}\n" + "\n".join(run.lines[-8:])
-        notifiers.send(channels, a["name"], body, source=a["name"])
+        notifiers.send(channels, a["name"], body, source=a["name"], card=card(a["name"], ok, summary, run, ctx))
     return ok
+
+
+def card(name: str, ok: bool, summary: str, run: Run, ctx: Context | None) -> dict:
+    """The notification laid out: the action's own card when it worked and made one, else the summary."""
+    if ok and ctx and ctx.card:
+        return ctx.card
+    if ok:
+        return {"status": "ok", "title": name, "text": summary or "done"}
+    output = "\n".join(run.lines[-12:]).replace("```", "'''")
+    return {
+        "status": "failed",
+        "title": f"{name} failed",
+        "text": summary,
+        "sections": [{"heading": "Last output", "text": f"```\n{output}\n```"}] if output.strip() else [],
+    }
 
 
 def on_event(name: str, data: dict) -> None:
