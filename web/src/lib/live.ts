@@ -30,8 +30,22 @@ export function listen(fn: Listener): () => void {
 }
 
 let source: EventSource | null = null;
+let wanted = false;
+
+// a hidden tab lets go of its stream: without HTTPS the browser has ~6 connections per host, and Safari keeps
+// background and back-forward-cached tabs' streams open, so new pages wait for a free one and never load
+document.addEventListener("visibilitychange", () => (document.hidden ? pause() : wanted && !source && connect()));
+window.addEventListener("pagehide", pause);
+window.addEventListener("pageshow", (e) => e.persisted && wanted && !source && connect());
+
+function pause() {
+  source?.close();
+  source = null;
+  setConnected(false);
+}
 
 export function connect() {
+  wanted = true;
   source?.close();
   source = new EventSource("/api/live");
   source.onopen = () => setConnected(true);

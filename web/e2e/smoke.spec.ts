@@ -40,3 +40,15 @@ test("a guest sees the dashboard, not the stacks", async ({ browser }) => {
   await page.goto("/stacks");
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
 });
+
+test("autofilled fields log in (Safari fires no input events)", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("/login");
+  await page.getByLabel("Password").waitFor();
+  await page.evaluate(() => {
+    (document.querySelector('input[name="name"]') as HTMLInputElement).value = "admin";
+    (document.querySelector('input[name="password"]') as HTMLInputElement).value = "correct horse";
+  });
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("link", { name: "Stacks" })).toBeVisible();
+});
