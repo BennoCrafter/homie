@@ -120,8 +120,6 @@ def view() -> list[dict]:
                 "label": mine.get("label") or stack,
                 "icon": icons.resolve(mine.get("icon", ""), stack),
                 "description": mine.get("description", ""),
-                "group": mine.get("group", ""),
-                "dashboard": mine.get("dashboard", True) and bool(links),
                 "auto_update": mine.get("auto_update", False),
                 "services": svcs,
                 "links": links,

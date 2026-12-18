@@ -33,13 +33,13 @@ export const api = {
   saveUser: (u: S.UserIn) => put<S.User[]>("/users", u),
   deleteUser: (name: string) => call<S.User[]>(`/users/${name}`, "DELETE"),
   restartMac: () => post("/host/restart"),
+  selfUpdate: () => post<{ run: number }>("/host/self-update"),
   logout: () => post<S.AuthState>("/auth/logout"),
 
   settings: () => call<S.SettingsView>("/settings"),
   saveSection: (name: string, values: Record<string, unknown>) => put<S.SettingsView>(`/settings/sections/${name}`, values),
   saveChannels: (channels: S.Channel[]) => put<S.SettingsView>("/settings/channels", channels),
   saveAppearance: (appearance: Record<string, unknown>) => put<S.SettingsView>("/settings/appearance", appearance),
-  saveLinks: (links: S.DashboardLink[]) => put<S.SettingsView>("/settings/links", links),
   test: (draft: S.Draft) => post<{ message: string }>("/settings/test", draft),
 
   stacks: () => call<S.Stack[]>("/stacks"),

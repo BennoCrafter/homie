@@ -6,7 +6,7 @@ from homie.api import auth
 from homie.chat import session
 
 router = APIRouter(tags=["live"])
-GUEST_TOPICS = ("stacks",)  # what the dashboard needs
+GUEST_TOPICS = ("stacks", "host", "homie", "runs_brief", "checking")  # what the dashboard and its widgets need
 
 
 @router.get("/live")

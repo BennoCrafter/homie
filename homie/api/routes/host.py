@@ -90,3 +90,30 @@ def restart() -> dict[str, bool]:
         2, lambda: subprocess.Popen(["osascript", "-e", 'tell application "System Events" to restart'])
     ).start()
     return {"restarting": True}
+
+
+@router.post("/host/self-update")
+def self_update() -> dict[str, int]:
+    """brew upgrade homie, then restart homie serve (admins only), as a run whose output streams live. The page
+    reconnects to the new version by itself."""
+    import os
+    import subprocess
+    import threading
+
+    from homie.stacks.actions import Run
+
+    run = Run("update", "homie", "portal")
+
+    def go():
+        ok = True
+        for cmd in (["brew", "update", "--quiet"], ["brew", "upgrade", "homie"]):
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for line in p.stdout or []:
+                run.line(line.rstrip())
+            ok = p.wait() == 0
+        run.end(ok, "restarting homie" if ok else "brew upgrade homie failed")
+        if ok:
+            subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/com.homie.serve"])
+
+    threading.Thread(target=go, daemon=True).start()
+    return {"run": run.id}

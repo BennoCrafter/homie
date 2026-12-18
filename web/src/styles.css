@@ -196,3 +196,25 @@ body {
 
 @keyframes dot-ping { 0% { box-shadow: 0 0 0 0 currentColor; } 100% { box-shadow: 0 0 0 6px transparent; } }
 .dot-ping { animation: dot-ping 1.2s ease-out; }
+
+/* ---------- dashboard edit mode: cards wiggle like apps on a phone's home screen ---------- */
+
+@keyframes wiggle {
+  0%, 100% { rotate: -0.6deg; }
+  50% { rotate: 0.6deg; }
+}
+.wiggle {
+  animation: wiggle 0.28s ease-in-out infinite;
+}
+.wiggle:nth-child(2n) { animation-delay: -0.14s; }
+.wiggle:nth-child(3n) { animation-duration: 0.32s; }
+/* no callout or text selection on a long press */
+.no-callout {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+/* the browser's own image and link dragging would cancel ours */
+.no-callout img,
+.no-callout a {
+  -webkit-user-drag: none;
+}

@@ -29,7 +29,7 @@ live stream.
 ```
 
 - **Stacks**: a stack card is the compose file (media-stack, paperless-ngx); its services sit inside with their own
-  state, version, update, restart and logs. The dashboard shows one tile per stack with a link per web UI.
+  state, version, update, restart and logs. The dashboard is laid out like a phone's home screen: groups of app icons, links and widgets (host, updates, runs, a stack's status), arranged in place.
 - **Automations**: a trigger (schedule, an event like "container down" or "update available", a webhook) runs an
   action (back up, update, restart, prune, a message, a command, or your own Python) and tells channels you pick
   (pigeon/Discord, Home Assistant). The nightly jobs and alerts are automations you can change.

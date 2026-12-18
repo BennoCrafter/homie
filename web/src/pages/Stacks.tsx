@@ -15,6 +15,8 @@ import { live, runningFor } from "../lib/live";
 import { link, navigate } from "../lib/router";
 import { typeToSearch } from "../lib/typeahead";
 import { isAdmin } from "../state/me";
+import { PROSE } from "../components/chat/ChatDrawer";
+import { markdown } from "../lib/markdown";
 
 export function StacksPage() {
   const [filter, setFilter] = createSignal("");
@@ -62,6 +64,9 @@ export function StacksPage() {
           </Show>
         </div>
       </div>
+      <Show when={live.homie?.update && live.homie}>
+        {(h) => <HomieUpdate version={h().version} latest={h().latest!} notes={h().notes} />}
+      </Show>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <For each={shown()}>
           {(s, i) => (
@@ -125,5 +130,44 @@ export function StacksPage() {
         </For>
       </div>
     </div>
+  );
+}
+
+/** homie itself has a new release: what's new, and (for admins) the update, which restarts homie. */
+function HomieUpdate(props: { version: string; latest: string; notes: { title: string; url?: string; body?: string }[] }) {
+  const [busy, setBusy] = createSignal(false);
+  const update = async () => {
+    if (!(await confirm({ title: `Update homie to ${props.latest}?`, body: "homie restarts; the portal is back by itself after a few seconds.", action: "Update" }))) return;
+    setBusy(true);
+    api.selfUpdate().catch((e) => { setBusy(false); toast(e.message, "error"); });
+  };
+  return (
+    <section class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
+      <img src="/favicon.svg" alt="" class="size-10 shrink-0 rounded-xl" />
+      <div class="min-w-0 flex-1">
+        <h2 class="font-bold">homie {props.latest} is out</h2>
+        <p class="text-sm text-muted">You run {props.version}.</p>
+        <Show when={props.notes.length}>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer text-muted hover:text-fg">What's new</summary>
+            <div class="mt-2 flex flex-col gap-3">
+              <For each={props.notes}>
+                {(n) => (
+                  <div>
+                    <a href={n.url} target="_blank" rel="noopener" class="font-semibold hover:text-primary">{n.title}</a>
+                    <div class={`${PROSE} text-muted`} innerHTML={markdown(n.body ?? "")} />
+                  </div>
+                )}
+              </For>
+            </div>
+          </details>
+        </Show>
+      </div>
+      <Show when={isAdmin()}>
+        <Button variant="primary" onClick={update} disabled={busy()}>
+          {busy() ? <span class="spinner" /> : <Icon name="download" class="size-3.5" />} {busy() ? "Updating…" : "Update homie"}
+        </Button>
+      </Show>
+    </section>
   );
 }

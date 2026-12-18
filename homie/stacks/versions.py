@@ -20,6 +20,7 @@ from homie import events, live
 from homie.core import db, docker, paths
 from homie.stacks import model
 
+HOMIE_REPO = "BennoCrafter/homie"
 NOTES_KEPT = 4000  # characters of one release's notes
 WORKERS = 4  # checks mostly wait on registries and GitHub
 
@@ -154,6 +155,45 @@ def check_stack(stack: str) -> dict[str, dict]:
     return out
 
 
+def _newer(latest: str, installed: str) -> bool:
+    try:
+        return tuple(map(int, latest.split("."))) > tuple(map(int, installed.split(".")))
+    except ValueError:  # "dev" or an odd tag
+        return False
+
+
+def homie_info() -> dict:
+    """homie's own version and, from the last check, the newest release with its notes."""
+    seen = db.get("homie", {})
+    latest = seen.get("latest") or ""
+    newer = _newer(latest, paths.VERSION)
+    return {
+        "version": paths.VERSION,
+        "latest": latest if newer else None,
+        "update": newer,
+        "notes": seen.get("notes", []) if newer else [],
+    }
+
+
+def check_homie() -> dict:
+    rel = _github(f"{HOMIE_REPO}/releases/latest")
+    if isinstance(rel, dict) and rel.get("tag_name"):
+        latest = rel["tag_name"].lstrip("v")
+        before = homie_info()
+        db.put(
+            "homie",
+            {
+                "latest": latest,
+                "notes": [n for n in releases(HOMIE_REPO, paths.VERSION) if n["title"].lstrip("v") != paths.VERSION],
+            },
+        )
+        if homie_info()["update"] and not before["update"]:
+            events.emit("update.available", stack="homie", service="homie", version=paths.VERSION, latest=latest)
+    info = homie_info()
+    live.publish("homie", info)
+    return info
+
+
 _busy: set[str] = set()
 
 
@@ -165,6 +205,8 @@ def _checking(stacks: list[str], on: bool) -> None:
 
 def check(stacks: list[str] | None = None) -> dict[str, dict]:
     """Check stacks (default: all), store the results, and emit update.available for each newly found update."""
+    if not stacks:  # a check of everything also asks about homie itself
+        check_homie()
     stacks = stacks or model.names()
     _checking(stacks, True)
     try:

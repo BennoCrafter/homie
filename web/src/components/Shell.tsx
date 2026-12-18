@@ -2,7 +2,7 @@
 import { createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { api } from "../lib/api";
-import { connected } from "../lib/live";
+import { connected, live } from "../lib/live";
 import { link, path } from "../lib/router";
 import { dashboard, look } from "../state/dashboard";
 import { isAdmin, isUser, me } from "../state/me";
@@ -26,6 +26,24 @@ export function Shell(props: { children: JSX.Element }) {
     <a href="/" onClick={(e) => { setMenu(false); link(e); }} class="flex items-center gap-2 font-extrabold tracking-tight transition-opacity hover:opacity-80">
       <img src={look().logo || "/favicon.svg"} alt="" class={`${size} rounded-lg object-contain`} /> {look().title || dashboard()?.name || "homie"}
     </a>
+  );
+  // homie's version next to the name; a dot and the new one when there's an update (it links to where you update)
+  const version = () => (
+    <Show when={live.homie}>
+      {(h) => (
+        <a
+          href="/stacks"
+          onClick={(e) => { setMenu(false); link(e); }}
+          class={`flex items-center gap-1.5 text-xs font-semibold tabular-nums ${h().update ? "text-primary" : "text-muted hover:text-fg"}`}
+          title={h().update ? `homie ${h().latest} is out` : `homie ${h().version}`}
+        >
+          <Show when={h().update}>
+            <span class="size-1.5 rounded-full bg-primary" />
+          </Show>
+          {h().update ? `${h().latest} available` : h().version}
+        </a>
+      )}
+    </Show>
   );
   const nav = () => (
     <nav class="flex flex-col gap-0.5">
@@ -84,13 +102,13 @@ export function Shell(props: { children: JSX.Element }) {
     <div class="min-h-dvh md:grid md:grid-cols-[220px_1fr]">
       <aside class="sticky top-0 hidden h-dvh flex-col justify-between border-r border-line p-3 md:flex">
         <div>
-          <div class="mb-5 px-3 pt-2 text-lg">{logo("size-7")}</div>
+          <div class="mb-5 flex items-center gap-2 px-3 pt-2 text-lg">{logo("size-7")}{version()}</div>
           {nav()}
         </div>
         {footer()}
       </aside>
       <header class="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
-        {logo("size-6")}
+        <div class="flex items-center gap-2">{logo("size-6")}{version()}</div>
         <button type="button" class="cursor-pointer rounded-md p-1.5 hover:bg-hover" aria-label="Menu" onClick={() => setMenu(!menu())}>
           <Icon name={menu() ? "x" : "menu"} class="size-5" />
         </button>

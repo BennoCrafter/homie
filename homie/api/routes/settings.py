@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from homie import plugins
+from homie.core import dashboard as layouts
 from homie.core import icons, settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -41,21 +42,10 @@ class PluginInfo(BaseModel):
     options: list[OptionInfo]
 
 
-class DashboardLink(BaseModel):
-    """A dashboard tile that isn't a stack."""
-
-    name: str
-    url: str
-    icon: str = ""
-    description: str = ""
-    group: str = ""
-
-
 class SettingsView(BaseModel):
     plugins: list[PluginInfo]
     sections: dict[str, dict[str, Any]]
     channels: list[Channel]
-    links: list[DashboardLink]
     appearance: dict[str, Any]  # title, subtitle, logo (shown on the dashboard)
 
 
@@ -88,7 +78,6 @@ def view() -> SettingsView:
             for name, cls in reg["section"].items()
         },
         channels=channels,
-        links=[DashboardLink(**x) for x in s["links"]],
         appearance=s["appearance"],
     )
 
@@ -125,12 +114,6 @@ def save_channels(channels: list[Channel]) -> SettingsView:
     return view()
 
 
-@router.put("/links")
-def save_links(links: list[DashboardLink]) -> SettingsView:
-    settings.update({"links": [x.model_dump() for x in links]}, "Dashboard links")
-    return view()
-
-
 @router.put("/appearance")
 def save_appearance(appearance: dict[str, Any]) -> SettingsView:
     settings.update({"appearance": appearance})
@@ -150,41 +133,54 @@ def test(draft: Draft) -> dict[str, str]:
     return {"message": cls(values).test()}
 
 
-class Layout(BaseModel):
-    """How the dashboard is arranged: tile order (stack names, "link:<name>"), hidden tiles, groups in order, size."""
+class Card(BaseModel):
+    """A dashboard card. kind: stack (ref: its name), service (ref: "<stack>:<port>"), link (url), widget (ref: host,
+    updates, runs or "stack:<name>"). name, icon and description override what a service or link shows."""
 
-    order: list[str] = []
-    hidden: list[str] = []
-    groups: list[str] = []
-    size: str = "normal"  # compact, normal, large
+    id: str
+    kind: str
+    ref: str = ""
+    size: str = "small"  # small, wide, large
+    name: str = ""
+    icon: str = ""
+    description: str = ""
+    url: str = ""
+
+
+class Group(BaseModel):
+    id: str
+    name: str  # "" for an untitled one
+    cards: list[Card]
+
+
+class Layout(BaseModel):
+    """The dashboard: groups of cards in order; removed: stacks taken off it, so they aren't added back."""
+
+    groups: list[Group]
+    removed: list[str] = []
 
 
 class Dashboard(BaseModel):
-    """What a guest sees besides the stacks: the heading, the extra links and the layout."""
+    """What a guest sees besides the stacks: the heading and the layout."""
 
     name: str
     appearance: dict[str, Any]
-    links: list[DashboardLink]
     layout: Layout
 
 
 @dashboard_router.get("/dashboard")
 def dashboard() -> Dashboard:
     s = settings.load()
-    return Dashboard(
-        name=settings.section("server")["name"],
-        appearance=s["appearance"],
-        links=[
-            DashboardLink(**x | {"icon": icons.resolve(x.get("icon", ""), x["name"].lower().replace(" ", "-"))})
-            for x in s["links"]
-        ],
-        layout=Layout(**s.get("layout", {})),
-    )
+    layout = layouts.layout()
+    for g in layout["groups"]:
+        for c in g["cards"]:
+            if c["kind"] in ("link", "service") and (c.get("icon") or c.get("name")):
+                c["icon"] = icons.resolve(c.get("icon", ""), c.get("name", "").lower().replace(" ", "-"))
+    return Dashboard(name=settings.section("server")["name"], appearance=s["appearance"], layout=Layout(**layout))
 
 
 @router.put("/layout")
 def save_layout(layout: Layout) -> Layout:
-    if layout.size not in ("compact", "normal", "large"):
-        raise ValueError("size is compact, normal or large")
-    settings.update({"layout": layout.model_dump()}, "Dashboard layout")
-    return layout
+    saved = layouts.check(layout.model_dump())
+    settings.update({"layout": saved}, "Dashboard layout")
+    return Layout(**saved)

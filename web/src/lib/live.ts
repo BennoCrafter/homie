@@ -14,7 +14,18 @@ export type HostStats = {
   error?: string;
 };
 
-export const [live, setLive] = createStore<{ host?: HostStats; stacks?: Stack[]; checking?: string[]; runs?: Omit<Run, "output">[]; [topic: string]: unknown }>({});
+export type HomieInfo = { version: string; latest: string | null; update: boolean; notes: { title: string; url?: string; body?: string }[] };
+export type BriefRun = Pick<Run, "id" | "kind" | "target" | "state" | "ended">;
+
+export const [live, setLive] = createStore<{
+  host?: HostStats;
+  stacks?: Stack[];
+  checking?: string[];
+  runs?: Omit<Run, "output">[];
+  runs_brief?: BriefRun[]; // what guests get
+  homie?: HomieInfo;
+  [topic: string]: unknown;
+}>({});
 
 /** The run going on for a target right now (an update, a restart…), if any. */
 export const runningFor = (target: string) => live.runs?.find((r) => r.state === "running" && (r.target === target || r.target.startsWith(`${target}/`)));

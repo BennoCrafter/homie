@@ -1,14 +1,14 @@
 // One stack: its services, what's new in available updates, recent runs, and how the portal shows it.
 import { createSignal, createStore, For, Show, snapshot } from "solid-js";
 import { LogView } from "../components/stacks/LogView";
-import { DOT, serviceTone } from "../components/stacks/status";
+import { DOT, linkUrl, serviceTone } from "../components/stacks/status";
 import { PROSE } from "../components/chat/ChatDrawer";
 import { markdown } from "../lib/markdown";
 import { isAdmin } from "../state/me";
 import { ServiceRow } from "../components/stacks/ServiceRow";
 import { StackIcon } from "../components/stacks/StackIcon";
 import { act } from "../components/stacks/act";
-import { Button } from "../components/ui/Button";
+import { Button, buttonClass } from "../components/ui/Button";
 import { Field, inputClass } from "../components/ui/Field";
 import { Icon } from "../components/ui/Icon";
 import { Menu } from "../components/ui/Menu";
@@ -19,6 +19,7 @@ import { ago } from "../lib/format";
 import { live, runningFor } from "../lib/live";
 import { link } from "../lib/router";
 import { RunList } from "../components/RunList";
+import { addCard, newCard } from "../state/dashboard";
 
 export function StackPage(props: { name: string; service: string }) {
   const stack = () => live.stacks?.find((s) => s.name === props.name);
@@ -36,6 +37,19 @@ export function StackPage(props: { name: string; service: string }) {
                 apps/{s().name} · {s().running}/{s().services.length} running{s().checked ? ` · checked ${ago(s().checked!)}` : ""}
               </p>
             </div>
+            <Show when={s().links.length}>
+              <div class="flex items-center gap-1">
+                <a href={linkUrl(s().links[0])} target="_blank" rel="noopener" class={buttonClass("primary")}>
+                  <Icon name="arrow" class="size-3.5" /> Open
+                </a>
+                <Show when={s().links.length > 1}>
+                  <Menu
+                    label="Other web UIs"
+                    items={s().links.slice(1).map((l) => ({ label: l.label, icon: "arrow" as const, onSelect: () => window.open(linkUrl(l), "_blank", "noopener") }))}
+                  />
+                </Show>
+              </div>
+            </Show>
             <Show when={isAdmin()}>
               <Show when={runningFor(s().name)} fallback={
                 <div class="flex gap-2">
@@ -185,8 +199,6 @@ function StackSettingsCard(props: { stack: Stack }) {
     label: props.stack.label === props.stack.name ? "" : props.stack.label,
     icon: props.stack.icon,
     description: props.stack.description,
-    group: props.stack.group,
-    dashboard: props.stack.dashboard,
     auto_update: props.stack.auto_update,
     links: Object.fromEntries(props.stack.links.map((l) => [String(l.port), { label: l.label === l.service ? "" : l.label, hidden: false }])),
   });
@@ -209,7 +221,7 @@ function StackSettingsCard(props: { stack: Stack }) {
       <div class="mb-4 flex items-start justify-between">
         <div>
           <h2 class="font-bold">In the portal</h2>
-          <p class="text-sm text-muted">How this stack shows on the dashboard.</p>
+          <p class="text-sm text-muted">Its name, icon and web UIs, on the dashboard and here. Where it sits is arranged on the dashboard.</p>
         </div>
         <Show when={dirty()}>
           <Button variant="primary" size="sm" onClick={save}>Save</Button>
@@ -224,13 +236,9 @@ function StackSettingsCard(props: { stack: Stack }) {
           value={draft.icon}
           onInput={(e) => set((d) => { d.icon = e.currentTarget.value; })}
         />
-        <Field label="Group" hint="A section on the dashboard; empty: the first one." value={draft.group ?? ""} onInput={(e) => set((d) => { d.group = e.currentTarget.value; })} />
         <Field label="Description" value={draft.description} onInput={(e) => set((d) => { d.description = e.currentTarget.value; })} />
       </div>
       <div class="mt-4 flex flex-col">
-        <Switch checked={draft.dashboard ?? true} onChange={(v) => set((d) => { d.dashboard = v; })} hint="A tile on the dashboard (needs a published port).">
-          On the dashboard
-        </Switch>
         <Switch checked={draft.auto_update ?? false} onChange={(v) => set((d) => { d.auto_update = v; })} hint="The nightly auto-update automation updates it.">
           Update automatically
         </Switch>
@@ -257,6 +265,17 @@ function StackSettingsCard(props: { stack: Stack }) {
                   />
                   hide
                 </label>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="A card of its own on the dashboard"
+                  onClick={async () => {
+                    await addCard(newCard("service", `${props.stack.name}:${l.port}`));
+                    toast(`${l.label} is on the dashboard`, "ok");
+                  }}
+                >
+                  <Icon name="plus" class="size-3.5" /> Dashboard
+                </Button>
               </div>
             )}
           </For>

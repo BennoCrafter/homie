@@ -40,6 +40,17 @@ export type Backups = {
   timemachine: Record<string, unknown>;
 };
 
+export type Card = {
+  id: string;
+  kind: string;
+  ref?: string;
+  size?: string;
+  name?: string;
+  icon?: string;
+  description?: string;
+  url?: string;
+};
+
 export type Channel = {
   id?: string;
   type: string;
@@ -86,16 +97,7 @@ export type Credentials = {
 export type Dashboard = {
   name: string;
   appearance: Record<string, unknown>;
-  links: DashboardLink[];
   layout: Layout;
-};
-
-export type DashboardLink = {
-  name: string;
-  url: string;
-  icon?: string;
-  description?: string;
-  group?: string;
 };
 
 export type Draft = {
@@ -105,15 +107,19 @@ export type Draft = {
   scope?: string;
 };
 
+export type Group = {
+  id: string;
+  name: string;
+  cards: Card[];
+};
+
 export type HTTPValidationError = {
   detail?: ValidationError[];
 };
 
 export type Layout = {
-  order?: string[];
-  hidden?: string[];
-  groups?: string[];
-  size?: string;
+  groups: Group[];
+  removed?: string[];
 };
 
 export type Link = {
@@ -205,7 +211,6 @@ export type SettingsView = {
   plugins: PluginInfo[];
   sections: Record<string, Record<string, unknown>>;
   channels: Channel[];
-  links: DashboardLink[];
   appearance: Record<string, unknown>;
 };
 
@@ -219,8 +224,6 @@ export type Stack = {
   label: string;
   icon: string;
   description: string;
-  group: string;
-  dashboard: boolean;
   auto_update: boolean;
   services: Service[];
   links: Link[];
@@ -240,8 +243,6 @@ export type StackSettings = {
   label?: string;
   icon?: string;
   description?: string;
-  group?: string;
-  dashboard?: boolean;
   auto_update?: boolean;
   links?: Record<string, LinkSettings>;
 };

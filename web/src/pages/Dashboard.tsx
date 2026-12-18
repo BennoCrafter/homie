@@ -1,101 +1,128 @@
-// The front page: a tile per stack (its web UIs as links) and per extra link, in groups; then the host at a glance.
-// Typing anywhere finds a tile (no search box; a small pill shows what you typed), Enter opens the first.
-// Admins can edit the layout: drag tiles (also into another group), hide them, edit them, rename groups, pick a size.
-import { createEffect, createSignal, For, onSettled, Show, snapshot } from "solid-js";
-import { HostStrip } from "../components/HostStrip";
+// The front page, laid out like a phone's home screen: named groups of cards. A card is a stack, one web UI of a
+// stack, a link or a widget, in three sizes (small: icon and name; wide 2×1; large 2×2). New stacks appear at the end.
+// Typing anywhere finds an app (no search box; a small pill shows what you typed), Enter opens the first.
+// Admins edit by "Edit" or a long press: cards wiggle, a tap opens a card's editor, dragging moves it (mouse or finger).
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Widget, WIDGETS, widgetHref, widgetLabel, type Size } from "../components/dashboard/Widgets";
 import { StackIcon } from "../components/stacks/StackIcon";
 import { DOT, linkUrl, stackTone } from "../components/stacks/status";
 import { Button } from "../components/ui/Button";
+import { confirm, prompt } from "../components/ui/confirm";
 import { Field } from "../components/ui/Field";
 import { Icon } from "../components/ui/Icon";
+import { Menu } from "../components/ui/Menu";
 import { Modal } from "../components/ui/Modal";
 import { Select } from "../components/ui/Select";
 import { toast } from "../components/ui/toast";
-import { api, type Layout, type Stack } from "../lib/api";
+import { api, type Stack } from "../lib/api";
 import { rank } from "../lib/fuzzy";
 import { live } from "../lib/live";
+import { link } from "../lib/router";
 import { typeToSearch } from "../lib/typeahead";
-import { dashboard, loadDashboard, look, setDashboard } from "../state/dashboard";
+import { addCard, type Card, dashboard, type Layout, layout, loadDashboard, look, newCard, newId, saveLayout } from "../state/dashboard";
 import { isAdmin, isUser } from "../state/me";
 
-type Tile = { key: string; label: string; icon: string; name: string; description: string; url: string; group: string; stack?: Stack };
+/** What a card shows: its stack's or link's name, icon and address; null when its stack or port is gone. */
+type View = { label: string; icon: string; name: string; description: string; url: string; stack?: Stack };
 
-const SIZES = {
-  compact: { grid: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4", icon: "size-8", pad: "p-2.5", text: false },
-  normal: { grid: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3", icon: "size-10", pad: "p-3.5", text: true },
-  large: { grid: "grid-cols-1 lg:grid-cols-2", icon: "size-14", pad: "p-5", text: true },
-} as const;
-
-const layout = (): Required<Layout> => {
-  const l = dashboard()?.layout ?? {};
-  return { order: l.order ?? [], hidden: l.hidden ?? [], groups: l.groups ?? [], size: l.size ?? "normal" };
-};
-
-/** Every tile, in the saved order (new ones at the end). */
-function allTiles(): Tile[] {
-  const stacks: Tile[] = (live.stacks ?? [])
-    .filter((s) => s.links.length)
-    .map((s) => ({ key: s.name, label: s.label, icon: s.icon, name: s.name, description: s.description, url: linkUrl(s.links[0]), group: s.group, stack: s }));
-  const links: Tile[] = (dashboard()?.links ?? []).map((l) => ({
-    key: `link:${l.name}`, label: l.name, icon: l.icon ?? "", name: l.name.toLowerCase().replace(/\s+/g, "-"), description: l.description ?? "",
-    url: /^https?:\/\//.test(l.url) ? l.url : `http://${l.url}`, group: l.group ?? "",
-  }));
-  const order = layout().order;
-  const at = (t: Tile) => (order.includes(t.key) ? order.indexOf(t.key) : order.length);
-  return [...stacks, ...links].sort((a, b) => at(a) - at(b));
-}
-
-const isHidden = (t: Tile) => layout().hidden.includes(t.key) || (t.stack ? !t.stack.dashboard : false);
-
-/** Groups in the saved order, then any others in order of first appearance; the unnamed one first. */
-function groups(list: Tile[]): [string, Tile[]][] {
-  const names = ["", ...layout().groups, ...list.map((t) => t.group)];
-  const out = new Map<string, Tile[]>(names.map((n) => [n, []]));
-  for (const t of list) out.get(t.group)!.push(t);
-  return [...out].filter(([name, ts]) => ts.length || (name && layout().groups.includes(name)));
-}
-
-async function saveLayout(change: Layout) {
-  const next = { ...layout(), ...change };
-  setDashboard((d) => (d ? { ...d, layout: next } : d));
-  await api.saveLayout(next).catch((e) => toast(e.message, "error"));
-}
-
-/** A tile's group: a stack's own setting, or the link's. */
-async function setGroup(t: Tile, group: string) {
-  if (t.group === group) return;
-  if (t.stack) await api.saveStack(t.stack.name, { group });
-  else {
-    const links = snapshot(dashboard()!.links).map((l) => (`link:${l.name}` === t.key ? { ...l, group } : l));
-    await api.saveLinks(links);
+function view(c: Card): View | null {
+  const stack = (name: string) => live.stacks?.find((s) => s.name === name);
+  if (c.kind === "stack") {
+    const s = stack(c.ref);
+    return s && s.links.length ? { label: s.label, icon: s.icon, name: s.name, description: s.description, url: linkUrl(s.links[0]), stack: s } : null;
   }
-  await loadDashboard();
+  if (c.kind === "service") {
+    const [name, port] = c.ref.split(":");
+    const s = stack(name);
+    const l = s?.links.find((x) => String(x.port) === port);
+    return s && l ? { label: c.name || l.label, icon: c.icon || s.icon, name: s.name, description: c.description, url: linkUrl(l), stack: s } : null;
+  }
+  if (c.kind === "link") {
+    const url = /^https?:\/\//.test(c.url) ? c.url : `http://${c.url}`;
+    return { label: c.name || c.url, icon: c.icon, name: (c.name || c.url).toLowerCase().replace(/\s+/g, "-"), description: c.description, url };
+  }
+  return { label: widgetLabel(c.ref), icon: "", name: c.ref, description: "", url: widgetHref(c.ref) };
 }
+
+// like a phone's widgets: full width on a phone, half a row on a tablet, a quarter on a wide screen
+const SPAN: Record<string, string> = { small: "", wide: "col-span-4 sm:col-span-3 lg:col-span-2", large: "col-span-4 row-span-2 sm:col-span-3 lg:col-span-2" };
 
 export function Dashboard() {
   const [query, setQuery] = createSignal("");
   const [editing, setEditing] = createSignal(false);
   const [dragged, setDragged] = createSignal<string | null>(null);
-  const [edit, setEdit] = createSignal<Tile | null>(null);
+  const [over, setOver] = createSignal<string | null>(null); // a card id or "group:<id>"
+  const [edit, setEdit] = createSignal<Card | null>(null);
+  const [adding, setAdding] = createSignal(false);
   let box: HTMLInputElement | undefined;
   typeToSearch(() => box, setQuery);
-  onSettled(() => {
-    loadDashboard();
-  });
+  createEffect(isAdmin, (admin) => { if (!admin) setEditing(false); }); // logged out while editing
 
-  const visible = () => allTiles().filter((t) => editing() || !isHidden(t));
-  const found = () => rank(query(), visible(), (t) => `${t.label} ${t.name} ${t.description} ${t.stack?.links.map((l) => l.label).join(" ") ?? ""}`);
-  const size = () => SIZES[(layout().size as keyof typeof SIZES) ?? "normal"] ?? SIZES.normal;
+  // in view mode a card whose stack is gone just isn't there; while editing it shows, so it can be removed
+  const groups = () =>
+    layout()
+      .groups.map((g) => ({ ...g, cards: g.cards.filter((c) => editing() || view(c)) }))
+      .filter((g) => editing() || g.cards.length);
+  const apps = () => layout().groups.flatMap((g) => g.cards).filter((c) => c.kind !== "widget" && view(c));
+  const found = () => rank(query(), apps(), (c) => { const v = view(c)!; return `${v.label} ${v.name} ${v.description}`; });
 
-  const drop = async (target: Tile | null, group: string) => {
-    const key = dragged();
-    setDragged(null);
-    const moving = allTiles().find((t) => t.key === key);
-    if (!moving || moving.key === target?.key) return;
-    const order = allTiles().map((t) => t.key).filter((k) => k !== moving.key);
-    order.splice(target ? order.indexOf(target.key) : order.length, 0, moving.key);
-    await saveLayout({ order });
-    await setGroup(moving, group);
+  const move = (id: string, target: string) => {
+    const l = layout();
+    const from = l.groups.find((g) => g.cards.some((c) => c.id === id))!;
+    const card = from.cards.find((c) => c.id === id)!;
+    from.cards = from.cards.filter((c) => c.id !== id);
+    if (target.startsWith("group:")) l.groups.find((g) => g.id === target.slice(6))!.cards.push(card);
+    else {
+      const to = l.groups.find((g) => g.cards.some((c) => c.id === target))!;
+      to.cards.splice(to.cards.findIndex((c) => c.id === target), 0, card);
+    }
+    saveLayout(l);
+  };
+
+  // one pointer handler for mouse and touch: a long press starts editing, a drag moves, a tap edits
+  const press = (c: Card) => (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    const wasEditing = editing(); // a long press only starts editing; letting go then doesn't open the editor too
+    const hold = !wasEditing && isAdmin() ? setTimeout(() => { setEditing(true); navigator.vibrate?.(10); }, 550) : undefined;
+    const target = (x: number, y: number) => {
+      const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-card],[data-group]");
+      return hit?.dataset.card ?? (hit?.dataset.group ? `group:${hit.dataset.group}` : null);
+    };
+    const onMove = (m: PointerEvent) => {
+      if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < 8) return;
+      clearTimeout(hold);
+      if (!editing()) return;
+      if (!moved) {
+        moved = true;
+        setDragged(c.id);
+      }
+      const t = target(m.clientX, m.clientY);
+      setOver(t === c.id ? null : t);
+    };
+    const onUp = () => {
+      clearTimeout(hold);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (moved && over()) move(c.id, over()!);
+      else if (!moved && wasEditing) setEdit(c);
+      setDragged(null);
+      setOver(null);
+    };
+    // on the window: the pointer leaves the card while dragging it
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const addGroup = async () => {
+    const name = await prompt({ title: "New group", label: "Name", action: "Add group" });
+    if (name === null) return;
+    const l = layout();
+    saveLayout({ ...l, groups: [...l.groups, { id: newId(), name: name.trim(), cards: [] }] });
   };
 
   return (
@@ -111,19 +138,11 @@ export function Dashboard() {
         <Show when={isAdmin()}>
           <div class="flex items-center gap-2">
             <Show when={editing()}>
-              <Select
-                class="w-32"
-                options={[{ value: "compact", label: "Compact" }, { value: "normal", label: "Normal" }, { value: "large", label: "Large" }]}
-                value={layout().size}
-                onChange={(v) => saveLayout({ size: v })}
-              />
-              <Button
-                onClick={() => {
-                  const name = prompt("Name of the new group");
-                  if (name?.trim()) saveLayout({ groups: [...layout().groups, name.trim()] });
-                }}
-              >
-                <Icon name="plus" class="size-3.5" /> Group
+              <Button onClick={() => setAdding(true)}>
+                <Icon name="plus" class="size-3.5" /> Add
+              </Button>
+              <Button onClick={addGroup}>
+                <Icon name="layers" class="size-3.5" /> Group
               </Button>
             </Show>
             <Button variant={editing() ? "primary" : "default"} onClick={() => setEditing(!editing())}>
@@ -137,11 +156,11 @@ export function Dashboard() {
       <input
         ref={box}
         class="sr-only"
-        aria-label="Find a tile"
+        aria-label="Find an app"
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && found()[0]) window.open(found()[0].url, "_blank", "noopener");
+          if (e.key === "Enter" && found()[0]) window.open(view(found()[0])!.url, "_blank", "noopener");
         }}
       />
       <Show when={query()}>
@@ -152,194 +171,442 @@ export function Dashboard() {
         </div>
       </Show>
 
-      <Show when={live.stacks} fallback={<div class={`grid gap-3 ${size().grid}`}><For each={Array(6)}>{() => <div class="card h-[76px] pulse" />}</For></div>}>
+      <Show when={live.stacks && dashboard()} fallback={<Grid><For each={Array(8)}>{() => <div class="flex flex-col items-center gap-2"><div class="size-14 rounded-2xl bg-line pulse" /><div class="h-2.5 w-12 rounded bg-line pulse" /></div>}</For></Grid>}>
         <Show
           when={!query()}
           fallback={
-            <div class={`grid gap-3 ${size().grid}`}>
-              <For each={found()} fallback={<p class="text-sm text-muted">Nothing called “{query()}”.</p>}>
-                {(t, i) => <TileView tile={t} size={size()} first={i() === 0} />}
+            <Grid>
+              <For each={found()} fallback={<p class="col-span-full text-sm text-muted">Nothing called “{query()}”.</p>}>
+                {(c, i) => <CardView card={c} first={i() === 0} />}
               </For>
-            </div>
+            </Grid>
           }
         >
-          <For each={groups(visible())}>
-            {([group, list]) => (
+          <For each={groups()}>
+            {(g, gi) => (
               <section
-                onDragOver={(e) => editing() && e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  drop(null, group);
-                }}
-                class={editing() ? "rounded-2xl border border-dashed border-line p-3" : ""}
+                data-group={g.id}
+                class={`rounded-2xl transition-colors ${editing() ? `border border-dashed p-3 ${over() === `group:${g.id}` ? "border-primary bg-primary-soft" : "border-line"}` : ""}`}
               >
-                <Show when={group || editing()}>
-                  <Show
-                    when={editing() && group}
-                    fallback={<h2 class="mb-2 text-xs font-bold tracking-wide text-muted uppercase">{group || "Ungrouped"}</h2>}
-                  >
-                    <input
-                      class="mb-2 w-full rounded-md bg-transparent px-1 text-xs font-bold tracking-wide text-muted uppercase outline-none focus:bg-hover"
-                      value={group}
-                      aria-label="Group name"
-                      onChange={async (e) => {
-                        const name = e.currentTarget.value.trim();
-                        await saveLayout({ groups: layout().groups.map((g) => (g === group ? name : g)) });
-                        for (const t of list) await setGroup(t, name);
-                      }}
-                    />
-                  </Show>
+                <Show when={g.name || editing()}>
+                  <div class="mb-3 flex items-center gap-2">
+                    <h2 class="text-xs font-bold tracking-wide text-muted uppercase">{g.name || (editing() ? "Untitled group" : "")}</h2>
+                    <Show when={editing()}>
+                      <Menu
+                        label={`Group ${g.name || "untitled"}`}
+                        items={[
+                          {
+                            label: "Rename", icon: "pencil",
+                            onSelect: async () => {
+                              const name = await prompt({ title: "Rename group", label: "Name", value: g.name, action: "Rename" });
+                              if (name !== null) { const l = layout(); l.groups[gi()].name = name.trim(); saveLayout(l); }
+                            },
+                          },
+                          { label: "Move up", icon: "chevron", disabled: gi() === 0, onSelect: () => { const l = layout(); l.groups.splice(gi() - 1, 0, l.groups.splice(gi(), 1)[0]); saveLayout(l); } },
+                          {
+                            label: "Delete", icon: "trash", danger: true, disabled: layout().groups.length === 1,
+                            onSelect: async () => {
+                              const into = gi() === 0 ? 1 : gi() - 1;
+                              const l = layout();
+                              const body = g.cards.length ? `Its ${g.cards.length} cards move to “${l.groups[into].name || "the untitled group"}”.` : "It's empty.";
+                              if (!(await confirm({ title: `Delete ${g.name || "this group"}?`, body, action: "Delete", danger: true }))) return;
+                              l.groups[into].cards.push(...l.groups[gi()].cards);
+                              l.groups.splice(gi(), 1);
+                              saveLayout(l);
+                            },
+                          },
+                        ]}
+                      />
+                    </Show>
+                  </div>
                 </Show>
-                <div class={`grid gap-3 ${size().grid}`}>
-                  <For each={list}>
-                    {(t) => (
-                      <TileView
-                        tile={t}
-                        size={size()}
+                <Grid>
+                  <For each={g.cards}>
+                    {(c) => (
+                      <CardView
+                        card={c}
                         editing={editing()}
-                        dragging={dragged() === t.key}
-                        onDragStart={() => setDragged(t.key)}
-                        onDrop={() => drop(t, group)}
-                        onHide={() => saveLayout({ hidden: isHidden(t) ? layout().hidden.filter((k) => k !== t.key) : [...layout().hidden, t.key] })}
-                        onEdit={() => setEdit(t)}
+                        dragging={dragged() === c.id}
+                        over={over() === c.id}
+                        onPointerDown={press(c)}
                       />
                     )}
                   </For>
-                </div>
-                <Show when={editing() && !list.length}>
-                  <p class="py-4 text-center text-xs text-muted">Drag tiles here</p>
+                </Grid>
+                <Show when={editing() && !g.cards.length}>
+                  <p class="py-6 text-center text-xs text-muted">Drag cards here, or Add.</p>
                 </Show>
               </section>
             )}
           </For>
+          <Show when={editing()}>
+            <p class="text-center text-xs text-muted">Tap a card to edit it, drag it to move it.</p>
+          </Show>
         </Show>
       </Show>
-      <Show when={isUser()}>
-        <HostStrip />
-      </Show>
-      <TileEditor tile={edit()} onClose={() => setEdit(null)} />
+      <CardEditor card={edit()} onClose={() => setEdit(null)} />
+      <AddCards open={adding()} onClose={() => setAdding(false)} />
     </div>
   );
 }
 
-function TileView(props: {
-  tile: Tile;
-  size: (typeof SIZES)[keyof typeof SIZES];
-  first?: boolean;
-  editing?: boolean;
-  dragging?: boolean;
-  onDragStart?: () => void;
-  onDrop?: () => void;
-  onHide?: () => void;
-  onEdit?: () => void;
-}) {
-  const t = props.tile;
-  const hidden = () => isHidden(t);
+/** The home-screen grid: 4 columns on a phone up to 8 on a wide screen; wide and large cards span 2. */
+function Grid(props: { children: JSX.Element }) {
+  return <div class="grid grid-flow-row-dense auto-rows-[108px] grid-cols-4 gap-x-3 gap-y-4 sm:grid-cols-6 lg:grid-cols-8">{props.children}</div>;
+}
+
+function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragging?: boolean; over?: boolean; onPointerDown?: (e: PointerEvent) => void }) {
+  const c = () => props.card;
+  const v = () => view(c());
+  const size = () => c().size as Size;
+  const widget = () => c().kind === "widget";
+  const updates = () => (isUser() && c().kind === "stack" ? v()?.stack?.updates ?? 0 : 0);
+  const tone = () => (v()?.stack ? stackTone(v()!.stack!) : "ok");
+  // a long press or drag mustn't also open the link
+  const guard = (e: MouseEvent) => props.editing && e.preventDefault();
+  const frame = () =>
+    `relative no-callout ${SPAN[size()]} ${props.editing ? "wiggle touch-none cursor-grab" : ""} ${props.dragging ? "opacity-40" : ""} ${
+      props.over ? "rounded-2xl ring-2 ring-primary ring-offset-2 ring-offset-bg" : ""
+    }`;
   return (
-    <div
-      class={`card group relative flex items-center gap-3 ${props.size.pad} ${props.editing ? "cursor-grab" : "tile"} ${props.first ? "is-first" : ""} ${
-        props.dragging ? "opacity-40" : ""
-      } ${props.editing && hidden() ? "opacity-50" : ""}`}
-      draggable={props.editing ? "true" : "false"}
-      onDragStart={(e) => {
-        e.dataTransfer?.setData("text/plain", t.key);
-        props.onDragStart?.();
-      }}
-      onDragOver={(e) => props.editing && e.preventDefault()}
-      onDrop={(e) => {
-        if (!props.editing) return;
-        e.preventDefault();
-        e.stopPropagation();
-        props.onDrop?.();
-      }}
-    >
-      <StackIcon icon={t.icon} name={t.name} label={t.label} size={props.size.icon} />
-      <div class="min-w-0 flex-1">
-        <Show when={!props.editing} fallback={<span class="font-bold">{t.label}</span>}>
-          <a href={t.url} target="_blank" rel="noopener" class="font-bold after:absolute after:inset-0 after:rounded-[14px] after:content-['']">
-            {t.label}
-          </a>
-        </Show>
-        <Show when={props.size.text}>
-          <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-            <Show when={(t.stack?.links.length ?? 0) > 1} fallback={<span class="truncate">{t.description}</span>}>
-              <For each={t.stack!.links}>
-                {(l) => (
-                  <a href={linkUrl(l)} target="_blank" rel="noopener" class="relative z-10 rounded-md bg-hover px-1.5 py-0.5 transition-colors hover:bg-primary-soft hover:text-primary">
-                    {l.label}
-                  </a>
-                )}
-              </For>
-            </Show>
-          </div>
-        </Show>
-      </div>
+    <div data-card={c().id} class={frame()} onPointerDown={props.onPointerDown} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => props.editing && e.preventDefault()}>
       <Show
-        when={props.editing}
+        when={v()}
         fallback={
-          <>
-            <Show when={t.stack}>
-              {(s) => <span class={`size-2 shrink-0 rounded-full ${DOT[stackTone(s())]}`} title={`${s().running}/${s().services.length} running`} />}
-            </Show>
-            <Icon name="arrow" class="tile-arrow size-4 shrink-0 text-primary" />
-          </>
+          <div class="card flex h-full flex-col items-center justify-center gap-1 p-2 text-center text-xs text-muted opacity-60">
+            <Icon name="alert" class="size-4" /> {c().ref} is gone
+          </div>
         }
       >
-        <button type="button" class="cursor-pointer rounded-md p-1 text-muted hover:bg-hover hover:text-fg" aria-label={hidden() ? "Show" : "Hide"} title={hidden() ? "Show" : "Hide"} onClick={props.onHide}>
-          <Icon name={hidden() ? "eye" : "x"} class="size-4" />
-        </button>
-        <button type="button" class="cursor-pointer rounded-md p-1 text-muted hover:bg-hover hover:text-fg" aria-label="Edit tile" onClick={props.onEdit}>
-          <Icon name="pencil" class="size-4" />
-        </button>
+        {(view) => (
+          <Show
+            when={!widget() && size() === "small"}
+            fallback={
+              <a
+                href={view().url}
+                target={widget() ? undefined : "_blank"}
+                rel="noopener"
+                draggable={false}
+                onClick={(e) => {
+                  if (props.editing) return e.preventDefault();
+                  if (widget()) link(e);
+                }}
+                class={`card flex h-full flex-col overflow-hidden p-3.5 ${props.editing ? "" : "tile"} ${props.first ? "is-first" : ""}`}
+              >
+                <Show when={widget()} fallback={<WideApp view={view()} size={size()} tone={tone()} updates={updates()} />}>
+                  <Widget widget={c().ref} size={size()} />
+                </Show>
+              </a>
+            }
+          >
+            <a
+              href={view().url}
+              target="_blank"
+              rel="noopener"
+              draggable={false}
+              onClick={guard}
+              class={`group flex h-full flex-col items-center gap-1.5 rounded-2xl pt-1 outline-offset-4 ${props.first ? "is-first bg-primary-soft" : ""}`}
+              title={view().description || view().label}
+            >
+              <span class="relative transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95">
+                <span class="card flex size-16 items-center justify-center rounded-[18px] p-2">
+                  <StackIcon icon={view().icon} name={view().name} label={view().label} size="size-11" />
+                </span>
+                <Show when={updates()}>
+                  <span class="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-on-primary tabular-nums">
+                    {updates()}
+                  </span>
+                </Show>
+                <Show when={view().stack && tone() !== "ok" && !updates()}>
+                  <span class={`absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-bg ${DOT[tone()]}`} title={`${view().stack!.running}/${view().stack!.services.length} running`} />
+                </Show>
+              </span>
+              <span class="w-full truncate px-0.5 text-center text-xs font-semibold">{view().label}</span>
+            </a>
+          </Show>
+        )}
       </Show>
     </div>
   );
 }
 
-/** Name, icon and description of a tile: a stack's portal settings, or the link itself. */
-function TileEditor(props: { tile: Tile | null; onClose: () => void }) {
+function WideApp(props: { view: View; size: Size; tone: string; updates: number }) {
+  const s = () => props.view.stack;
+  return (
+    <div class="flex h-full flex-col gap-2">
+      <div class="flex items-center gap-3">
+        <StackIcon icon={props.view.icon} name={props.view.name} label={props.view.label} size={props.size === "large" ? "size-14" : "size-10"} />
+        <div class="min-w-0 flex-1">
+          <div class="truncate font-bold">{props.view.label}</div>
+          <Show when={s()} fallback={<div class="truncate text-xs text-muted">{props.view.description}</div>}>
+            <div class="flex items-center gap-1.5 truncate text-xs whitespace-nowrap text-muted">
+              <span class={`size-2 shrink-0 rounded-full ${DOT[props.tone as keyof typeof DOT]}`} />
+              {s()!.running}/{s()!.services.length} running
+              <Show when={props.updates}>
+                <span class="font-semibold text-primary">· {props.updates} ↑</span>
+              </Show>
+            </div>
+          </Show>
+        </div>
+        <Icon name="arrow" class="tile-arrow size-4 shrink-0 text-primary" />
+      </div>
+      <Show when={props.size === "large" && props.view.description && s()}>
+        <p class="line-clamp-3 text-sm text-muted">{props.view.description}</p>
+      </Show>
+      <Show when={(s()?.links.length ?? 0) > 1}>
+        <div class="mt-auto flex flex-wrap gap-1.5 overflow-hidden text-xs">
+          <For each={s()!.links}>
+            {(l) => (
+              <a
+                href={linkUrl(l)}
+                target="_blank"
+                rel="noopener"
+                class="relative z-10 rounded-md bg-hover px-1.5 py-0.5 text-muted transition-colors hover:bg-primary-soft hover:text-primary"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {l.label}
+              </a>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+const SIZE_OPTIONS = [{ value: "small", label: "Small" }, { value: "wide", label: "Wide" }, { value: "large", label: "Large" }];
+
+/** A card's settings. A stack's name, icon and description are the stack's own (the Stacks page shows them too). */
+function CardEditor(props: { card: Card | null; onClose: () => void }) {
   const [label, setLabel] = createSignal("");
   const [icon, setIcon] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [url, setUrl] = createSignal("");
+  const [size, setSize] = createSignal("small");
+  const [group, setGroup] = createSignal("");
+  const [stack, setStack] = createSignal("");
+  const groupOf = (c: Card) => layout().groups.find((g) => g.cards.some((x) => x.id === c.id))?.id ?? "";
   createEffect(
-    () => props.tile,
-    (t) => {
-      if (!t) return;
-      setLabel(t.label);
-      setIcon(t.icon);
-      setDescription(t.description);
-      setUrl(t.url);
+    () => props.card,
+    (c) => {
+      if (!c) return;
+      const s = c.kind === "stack" ? live.stacks?.find((x) => x.name === c.ref) : undefined;
+      setLabel(s ? (s.label === s.name ? "" : s.label) : c.name);
+      setIcon(s ? s.icon : c.icon);
+      setDescription(s ? s.description : c.description);
+      setUrl(c.url);
+      setSize(c.size);
+      setGroup(groupOf(c));
+      setStack(c.ref.startsWith("stack:") ? c.ref.slice(6) : "");
     },
   );
+  const kind = () => props.card?.kind ?? "";
+  const update = (l: Layout, changed: Card) => {
+    for (const g of l.groups) g.cards = g.cards.filter((x) => x.id !== changed.id);
+    l.groups.find((g) => g.id === group())!.cards.push(changed);
+  };
   const save = async () => {
-    const t = props.tile!;
+    const c = props.card!;
     try {
-      if (t.stack) await api.saveStack(t.stack.name, { label: label() === t.stack.name ? "" : label(), icon: icon(), description: description() });
-      else
-        await api.saveLinks(
-          snapshot(dashboard()!.links).map((l) => (`link:${l.name}` === t.key ? { ...l, name: label(), icon: icon(), description: description(), url: url() } : l)),
-        );
-      await loadDashboard();
+      if (c.kind === "stack") await api.saveStack(c.ref, { label: label(), icon: icon(), description: description() });
+      const changed: Card = {
+        ...c, size: size(),
+        ...(c.kind === "service" || c.kind === "link" ? { name: label(), icon: icon(), description: description(), url: url() } : {}),
+        ...(c.ref.startsWith("stack:") ? { ref: `stack:${stack()}` } : {}),
+      };
+      const l = layout();
+      if (group() === groupOf(c)) l.groups = l.groups.map((g) => ({ ...g, cards: g.cards.map((x) => (x.id === c.id ? changed : x)) }));
+      else update(l, changed);
+      await saveLayout(l);
+      if (c.kind === "link") await loadDashboard(); // the server resolves its icon
       props.onClose();
     } catch (e) {
       toast((e as Error).message, "error");
     }
   };
+  const remove = async () => {
+    const c = props.card!;
+    const l = layout();
+    for (const g of l.groups) g.cards = g.cards.filter((x) => x.id !== c.id);
+    await saveLayout({ ...l, removed: c.kind === "stack" ? [...l.removed, c.ref] : l.removed });
+    props.onClose();
+  };
   return (
-    <Modal open={!!props.tile} onOpenChange={(o) => !o && props.onClose()} title="Edit tile">
-      <form class="flex flex-col gap-3 px-5 pb-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <Field label="Name" value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
-        <Field label="Icon" hint="A dashboard-icons name, lucide:<name>, or an image URL. Empty: guessed from the name." value={icon()} onInput={(e) => setIcon(e.currentTarget.value)} />
-        <Field label="Description" value={description()} onInput={(e) => setDescription(e.currentTarget.value)} />
-        <Show when={!props.tile?.stack}>
+    <Modal open={!!props.card} onOpenChange={(o) => !o && props.onClose()} title={props.card ? `Edit ${view(props.card)?.label ?? "card"}` : "Edit card"}>
+      <form class="flex flex-col gap-3 overflow-y-auto px-5 pb-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Show when={kind() !== "widget"}>
+          <Field label="Name" placeholder={props.card ? view(props.card)?.label : ""} value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
+          <Field label="Icon" hint="A dashboard-icons name, lucide:<name>, or an image URL. Empty: guessed from the name." value={icon()} onInput={(e) => setIcon(e.currentTarget.value)} />
+          <Field label="Description" value={description()} onInput={(e) => setDescription(e.currentTarget.value)} />
+        </Show>
+        <Show when={kind() === "link"}>
           <Field label="URL" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} />
         </Show>
-        <div class="flex justify-end gap-2">
-          <Button onClick={props.onClose}>Cancel</Button>
-          <Button type="submit" variant="primary">Save</Button>
+        <Show when={props.card?.ref.startsWith("stack:")}>
+          <Select label="Stack" options={(live.stacks ?? []).map((s) => ({ value: s.name, label: s.label }))} value={stack()} onChange={setStack} />
+        </Show>
+        <div class="grid grid-cols-2 gap-3">
+          <Select label="Size" options={SIZE_OPTIONS} value={size()} onChange={setSize} />
+          <Select label="Group" options={layout().groups.map((g) => ({ value: g.id, label: g.name || "Untitled group" }))} value={group()} onChange={setGroup} />
+        </div>
+        <Show when={kind() === "stack"}>
+          <p class="text-xs text-muted">Name, icon and description belong to the stack: they show on the Stacks page too.</p>
+        </Show>
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <Button variant="danger" onClick={remove}>
+            <Icon name="trash" class="size-3.5" /> Remove
+          </Button>
+          <div class="flex gap-2">
+            <Button onClick={props.onClose}>Cancel</Button>
+            <Button type="submit" variant="primary">Save</Button>
+          </div>
         </div>
       </form>
     </Modal>
   );
 }
+
+const TABS = [["apps", "Apps"], ["services", "Services"], ["link", "Link"], ["widgets", "Widgets"]] as const;
+
+/** Everything that can go on the dashboard, in one place. */
+function AddCards(props: { open: boolean; onClose: () => void }) {
+  const [tab, setTab] = createSignal<(typeof TABS)[number][0]>("apps");
+  const [filter, setFilter] = createSignal("");
+  const [group, setGroup] = createSignal("");
+  const [name, setName] = createSignal("");
+  const [url, setUrl] = createSignal("");
+  const [icon, setIcon] = createSignal("");
+  const [stack, setStack] = createSignal("");
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return;
+      const gs = layout().groups;
+      setGroup(gs[gs.length - 1].id);
+      setFilter("");
+    },
+  );
+  const shown = () => new Set(layout().groups.flatMap((g) => g.cards.filter((c) => c.kind === "stack").map((c) => c.ref)));
+  const stacks = () => (live.stacks ?? []).filter((s) => s.links.length);
+  const apps = () => rank(filter(), stacks().filter((s) => !shown().has(s.name)), (s) => `${s.label} ${s.name}`);
+  const services = () => rank(filter(), stacks().flatMap((s) => s.links.map((l) => ({ s, l }))), ({ s, l }) => `${l.label} ${s.label}`);
+  const add = async (c: Card, what: string) => {
+    await addCard(c, group());
+    toast(`${what} added`, "ok");
+  };
+  const row = (left: JSX.Element, onAdd: () => void) => (
+    <li class="flex items-center gap-3 py-2">
+      {left}
+      <Button size="sm" class="ml-auto shrink-0" onClick={onAdd}>
+        <Icon name="plus" class="size-3.5" /> Add
+      </Button>
+    </li>
+  );
+  return (
+    <Modal open={props.open} onOpenChange={(o) => !o && props.onClose()} title="Add to the dashboard">
+      <div class="flex min-h-0 flex-col gap-3 px-5 pb-5">
+        <div class="flex gap-1 rounded-lg bg-hover p-1" role="tablist">
+          <For each={TABS}>
+            {([key, label]) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab() === key ? "true" : "false"}
+                class={`flex-1 cursor-pointer rounded-md px-2 py-1.5 text-sm transition-colors ${tab() === key ? "bg-panel font-semibold shadow-card" : "text-muted hover:text-fg"}`}
+                onClick={() => { setTab(key); }}
+              >
+                {label}
+              </button>
+            )}
+          </For>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <Show when={tab() === "apps" || tab() === "services"} fallback={<div />}>
+            <Field label="Find" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          </Show>
+          <Select label="Into group" options={layout().groups.map((g) => ({ value: g.id, label: g.name || "Untitled group" }))} value={group()} onChange={setGroup} />
+        </div>
+        <div class="max-h-[50vh] overflow-y-auto">
+          <Show when={tab() === "apps"}>
+            <ul class="divide-y divide-line">
+              <For each={apps()} fallback={<li class="py-6 text-center text-sm text-muted">Every stack with a web UI is on the dashboard. Its single web UIs are under Services.</li>}>
+                {(s) =>
+                  row(
+                    <>
+                      <StackIcon icon={s.icon} name={s.name} label={s.label} size="size-8" />
+                      <span class="truncate font-semibold">{s.label}</span>
+                    </>,
+                    () => add(newCard("stack", s.name), s.label),
+                  )
+                }
+              </For>
+            </ul>
+          </Show>
+          <Show when={tab() === "services"}>
+            <ul class="divide-y divide-line">
+              <For each={services()} fallback={<li class="py-6 text-center text-sm text-muted">No web UIs found.</li>}>
+                {({ s, l }) =>
+                  row(
+                    <>
+                      <StackIcon icon={s.icon} name={s.name} label={s.label} size="size-8" />
+                      <span class="min-w-0">
+                        <span class="block truncate font-semibold">{l.label}</span>
+                        <span class="block truncate text-xs text-muted">{s.label} · :{l.port}</span>
+                      </span>
+                    </>,
+                    () => add(newCard("service", `${s.name}:${l.port}`), l.label),
+                  )
+                }
+              </For>
+            </ul>
+          </Show>
+          <Show when={tab() === "link"}>
+            <form
+              class="flex flex-col gap-3"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!url().trim()) return toast("A link needs a URL", "error");
+                await add(newCard("link", "", "small", { name: name().trim(), url: url().trim(), icon: icon().trim() }), name() || url());
+                await loadDashboard();
+                setName("");
+                setUrl("");
+                setIcon("");
+              }}
+            >
+              <Field label="Name" placeholder="Router" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+              <Field label="URL" placeholder="http://192.168.178.1" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} />
+              <Field label="Icon" hint="A dashboard-icons name, lucide:<name>, or an image URL. Empty: guessed from the name." value={icon()} onInput={(e) => setIcon(e.currentTarget.value)} />
+              <div class="flex justify-end">
+                <Button type="submit" variant="primary"><Icon name="plus" class="size-3.5" /> Add link</Button>
+              </div>
+            </form>
+          </Show>
+          <Show when={tab() === "widgets"}>
+            <ul class="divide-y divide-line">
+              <For each={WIDGETS}>
+                {(w) =>
+                  row(
+                    <span class="min-w-0">
+                      <span class="block font-semibold">{w.label}</span>
+                      <span class="block text-xs text-muted">{w.hint}</span>
+                      <Show when={w.ref === "stack"}>
+                        <Select
+                          class="mt-2 w-48"
+                          options={stacks().map((s) => ({ value: s.name, label: s.label }))}
+                          value={stack() || stacks()[0]?.name || ""}
+                          onChange={setStack}
+                        />
+                      </Show>
+                    </span>,
+                    () => add(newCard("widget", w.ref === "stack" ? `stack:${stack() || stacks()[0]?.name}` : w.ref, w.size), w.label),
+                  )
+                }
+              </For>
+            </ul>
+          </Show>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+

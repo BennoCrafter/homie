@@ -5,7 +5,7 @@ import threading
 from collections.abc import Callable
 
 from homie import events, live
-from homie.core import db, docker, paths
+from homie.core import db, docker, paths, settings
 from homie.stacks import model, versions
 
 ACTIONS = ("start", "stop", "restart", "update", "down")
@@ -13,10 +13,14 @@ _locks: dict[str, threading.Lock] = {}
 
 
 def publish_runs() -> None:
-    live.publish(
-        "runs",
-        db.rows("SELECT id, kind, target, source, state, started, ended, summary FROM runs ORDER BY id DESC LIMIT 50"),
+    rows = db.rows(
+        "SELECT id, kind, target, source, state, started, ended, summary FROM runs ORDER BY id DESC LIMIT 50"
     )
+    live.publish("runs", rows)
+    # what the dashboard shows (guests too): no summaries, no sources; an automation by its name, not its id
+    names = {a["id"]: a["name"] for a in settings.load()["automations"] if "id" in a and "name" in a}
+    brief = [{k: r[k] for k in ("id", "kind", "target", "state", "ended")} for r in rows[:10]]
+    live.publish("runs_brief", [b | {"target": names.get(b["target"], b["target"])} for b in brief])
 
 
 def publish_stacks() -> None:
@@ -125,6 +129,7 @@ def watch(stop: threading.Event) -> None:
     if not docker.backend().ready():  # after a restart: OrbStack provides Docker and may not be open yet
         subprocess.run(["open", "-ga", "OrbStack"], capture_output=True)
     threading.Thread(target=listen, daemon=True, name="docker-events").start()
+    live.publish("homie", versions.homie_info())
     if not db.get("versions"):  # first start: know the versions without waiting for the nightly check
         threading.Thread(target=lambda: (versions.check(), publish_stacks()), daemon=True).start()
     while not stop.is_set():
