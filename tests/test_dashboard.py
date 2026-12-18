@@ -20,15 +20,18 @@ def test_layout_check():
     good = {
         "groups": [{"id": "g", "name": "", "cards": [dashboard.card("widget", "stack:jellyfin", "large")]}],
         "removed": [],
+        "style": "cards",
     }
-    assert dashboard.check(good)["version"] == 2
+    assert dashboard.check(good)["style"] == "cards"
     for bad, why in (
         (dashboard.card("link"), "URL"),
         (dashboard.card("stack", "x", "huge"), "size"),
         (dashboard.card("widget", "weather"), "widget"),
     ):
         with pytest.raises(ValueError, match=why):
-            dashboard.check({"groups": [{"id": "g", "name": "", "cards": [bad]}], "removed": []})
+            dashboard.check({"groups": [{"id": "g", "name": "", "cards": [bad]}], "removed": [], "style": "apps"})
+    with pytest.raises(ValueError, match="style"):
+        dashboard.check(good | {"style": "bubbles"})
 
 
 def test_layout_saves_through_the_api(client):

@@ -120,6 +120,7 @@ export type HTTPValidationError = {
 export type Layout = {
   groups: Group[];
   removed?: string[];
+  style?: string;
 };
 
 export type Link = {

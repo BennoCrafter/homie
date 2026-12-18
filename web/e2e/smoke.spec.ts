@@ -105,6 +105,15 @@ test("dashboard: a group, a link, a widget, a service card, moved by dragging", 
   await page.reload();
   await expect(network.locator("[data-card]", { hasText: "jellyfin" })).toBeVisible();
 
+  // the 1.x tiles as the other style, and back
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Apps" }).click();
+  await page.getByRole("option", { name: "Cards" }).click();
+  await expect(network.locator("[data-card] .card", { hasText: "jellyfin" })).toBeVisible();
+  await page.getByRole("button", { name: "Cards" }).click();
+  await page.getByRole("option", { name: "Apps" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
   // a single web UI of a stack as its own card, from the stack page
   await page.goto("/stacks/media-stack");
   await page.getByRole("button", { name: "Dashboard" }).first().click();
