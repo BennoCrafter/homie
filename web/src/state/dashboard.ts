@@ -8,7 +8,7 @@ import { live } from "../lib/live";
 // the server always sends every field; the schema marks the ones with defaults optional
 export type Card = Required<S.Card>;
 export type Group = { id: string; name: string; cards: Card[] };
-export type Layout = { groups: Group[]; removed: string[] };
+export type Layout = { groups: Group[]; removed: string[]; style?: string };
 
 export const [dashboard, setDashboard] = createSignal<Dashboard | null>(null);
 export const loadDashboard = async () => setDashboard(await api.dashboard());
@@ -31,7 +31,7 @@ export function layout(): Layout {
   const groups: Group[] = l.groups.length ? l.groups.map((g) => ({ ...g, cards: [...g.cards] })) : [{ id: "main", name: "", cards: [] }];
   const extra = unplaced(l, live.stacks ?? []).map((s) => ({ ...newCard("stack", s.name), id: `new:${s.name}` }));
   groups[groups.length - 1].cards.push(...extra);
-  return { groups, removed: l.removed };
+  return { groups, removed: l.removed, style: l.style ?? "apps" };
 }
 
 export async function saveLayout(next: Layout) {

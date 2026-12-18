@@ -8,6 +8,7 @@ from homie.core import settings
 
 KINDS = ("stack", "service", "link", "widget")
 SIZES = ("small", "wide", "large")
+STYLES = ("apps", "cards")  # icons with a name under them, or the 1.x tiles (icon, name, description, links)
 WIDGETS = ("host", "updates", "runs", "stack")  # "stack" widgets carry the stack in ref: "stack:<name>"
 
 
@@ -58,7 +59,7 @@ def migrate(s: dict) -> dict:
         {k for k in hidden if ":" not in k}
         | {n for n, m in s.get("stacks", {}).items() if not m.get("dashboard", True)}
     )
-    return {"version": 2, "groups": list(groups.values()), "removed": removed}
+    return {"version": 2, "style": "apps", "groups": list(groups.values()), "removed": removed}
 
 
 def layout() -> dict:
@@ -84,4 +85,11 @@ def check(layout: dict) -> dict:
             seen.add(c["id"])
     if not layout["groups"]:
         raise ValueError("keep at least one group")
-    return {"version": 2, "groups": layout["groups"], "removed": sorted(set(layout["removed"]))}
+    if layout["style"] not in STYLES:
+        raise ValueError("style is apps or cards")
+    return {
+        "version": 2,
+        "style": layout["style"],
+        "groups": layout["groups"],
+        "removed": sorted(set(layout["removed"])),
+    }

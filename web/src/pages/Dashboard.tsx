@@ -2,7 +2,7 @@
 // stack, a link or a widget, in three sizes (small: icon and name; wide 2×1; large 2×2). New stacks appear at the end.
 // Typing anywhere finds an app (no search box; a small pill shows what you typed), Enter opens the first.
 // Admins edit by "Edit" or a long press: cards wiggle, a tap opens a card's editor, dragging moves it (mouse or finger).
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Widget, WIDGETS, widgetHref, widgetLabel, type Size } from "../components/dashboard/Widgets";
 import { StackIcon } from "../components/stacks/StackIcon";
@@ -45,14 +45,54 @@ function view(c: Card): View | null {
   return { label: widgetLabel(c.ref), icon: "", name: c.ref, description: "", url: widgetHref(c.ref) };
 }
 
-// like a phone's widgets: full width on a phone, half a row on a tablet, a quarter on a wide screen
-const SPAN: Record<string, string> = { small: "", wide: "col-span-4 sm:col-span-3 lg:col-span-2", large: "col-span-4 row-span-2 sm:col-span-3 lg:col-span-2" };
+type Style = "apps" | "cards";
+const SPAN: Record<Style, Record<string, string>> = {
+  // like a phone's widgets: full width on a phone, half a row on a tablet, a quarter on a wide screen
+  apps: { small: "", wide: "col-span-4 sm:col-span-3 lg:col-span-2", large: "col-span-4 row-span-2 sm:col-span-3 lg:col-span-2" },
+  // the 1.x tiles: one row each; wide and large cards are taller, large ones two columns
+  cards: { small: "", wide: "row-span-2", large: "row-span-3 sm:col-span-2" },
+};
+
+/** The layout with a card moved onto another (before it, or after it when moving forward) or to a group's end. */
+function moved(l: Layout, id: string, target: string): Layout {
+  const groups = l.groups.map((g) => ({ ...g, cards: [...g.cards] }));
+  const from = groups.find((g) => g.cards.some((c) => c.id === id))!;
+  const at = from.cards.findIndex((c) => c.id === id);
+  const [card] = from.cards.splice(at, 1);
+  if (target.startsWith("group:")) groups.find((g) => g.id === target.slice(6))!.cards.push(card);
+  else {
+    const to = groups.find((g) => g.cards.some((c) => c.id === target))!;
+    const i = to.cards.findIndex((c) => c.id === target);
+    to.cards.splice(to === from && i >= at ? i + 1 : i, 0, card);
+  }
+  return { ...l, groups };
+}
+
+/** Run a change to the grid and let every card glide from where it was to where it is now. */
+function glide(change: () => void) {
+  const before = new Map([...document.querySelectorAll<HTMLElement>("[data-card]")].map((el) => [el.dataset.card, el.getBoundingClientRect()]));
+  change();
+  flush(); // the DOM has the new order now
+  for (const el of document.querySelectorAll<HTMLElement>("[data-card]")) {
+    const was = before.get(el.dataset.card);
+    if (!was) continue;
+    const now = el.getBoundingClientRect();
+    const dx = was.left - now.left;
+    const dy = was.top - now.top;
+    if (dx || dy) el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  }
+}
 
 export function Dashboard() {
   const [query, setQuery] = createSignal("");
   const [editing, setEditing] = createSignal(false);
   const [dragged, setDragged] = createSignal<string | null>(null);
-  const [over, setOver] = createSignal<string | null>(null); // a card id or "group:<id>"
+  const [over, setOver] = createSignal<string | null>(null); // the group a card is dragged into
+  // while dragging: the layout as it would be dropped now, and the card under the pointer
+  const [preview, setPreview] = createSignal<Layout | null>(null);
+  const [ghost, setGhost] = createSignal<{ card: Card; x: number; y: number; w: number; h: number } | null>(null);
+  const shown = () => preview() ?? layout();
+  const style = () => (layout().style === "cards" ? "cards" : "apps") as Style;
   const [edit, setEdit] = createSignal<Card | null>(null);
   const [adding, setAdding] = createSignal(false);
   let box: HTMLInputElement | undefined;
@@ -61,30 +101,19 @@ export function Dashboard() {
 
   // in view mode a card whose stack is gone just isn't there; while editing it shows, so it can be removed
   const groups = () =>
-    layout()
+    shown()
       .groups.map((g) => ({ ...g, cards: g.cards.filter((c) => editing() || view(c)) }))
       .filter((g) => editing() || g.cards.length);
   const apps = () => layout().groups.flatMap((g) => g.cards).filter((c) => c.kind !== "widget" && view(c));
   const found = () => rank(query(), apps(), (c) => { const v = view(c)!; return `${v.label} ${v.name} ${v.description}`; });
 
-  const move = (id: string, target: string) => {
-    const l = layout();
-    const from = l.groups.find((g) => g.cards.some((c) => c.id === id))!;
-    const card = from.cards.find((c) => c.id === id)!;
-    from.cards = from.cards.filter((c) => c.id !== id);
-    if (target.startsWith("group:")) l.groups.find((g) => g.id === target.slice(6))!.cards.push(card);
-    else {
-      const to = l.groups.find((g) => g.cards.some((c) => c.id === target))!;
-      to.cards.splice(to.cards.findIndex((c) => c.id === target), 0, card);
-    }
-    saveLayout(l);
-  };
-
-  // one pointer handler for mouse and touch: a long press starts editing, a drag moves, a tap edits
+  // one pointer handler for mouse and touch: a long press starts editing, a drag moves (live), a tap edits
   const press = (c: Card) => (e: PointerEvent) => {
     if (e.button !== 0) return;
     const start = { x: e.clientX, y: e.clientY };
-    let moved = false;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    let dragging = false;
+    let last: string | null = null;
     const wasEditing = editing(); // a long press only starts editing; letting go then doesn't open the editor too
     const hold = !wasEditing && isAdmin() ? setTimeout(() => { setEditing(true); navigator.vibrate?.(10); }, 550) : undefined;
     const target = (x: number, y: number) => {
@@ -92,23 +121,35 @@ export function Dashboard() {
       return hit?.dataset.card ?? (hit?.dataset.group ? `group:${hit.dataset.group}` : null);
     };
     const onMove = (m: PointerEvent) => {
-      if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < 8) return;
+      if (!dragging && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 8) return;
       clearTimeout(hold);
       if (!editing()) return;
-      if (!moved) {
-        moved = true;
+      if (!dragging) {
+        dragging = true;
         setDragged(c.id);
+        setPreview(layout());
       }
+      setGhost({ card: c, x: rect.left + m.clientX - start.x, y: rect.top + m.clientY - start.y, w: rect.width, h: rect.height });
       const t = target(m.clientX, m.clientY);
-      setOver(t === c.id ? null : t);
+      setOver(t?.startsWith("group:") ? t.slice(6) : null);
+      if (t === c.id || !t) return void (last = null); // over its own gap: wait for the next card
+      // over a group's empty space: to its end, unless the card is already in it
+      if (t.startsWith("group:") && preview()!.groups.find((g) => g.id === t.slice(6))!.cards.some((x) => x.id === c.id)) return;
+      if (t === last) return;
+      last = t;
+      glide(() => setPreview(moved(preview()!, c.id, t)));
     };
     const onUp = () => {
       clearTimeout(hold);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      if (moved && over()) move(c.id, over()!);
-      else if (!moved && wasEditing) setEdit(c);
+      if (dragging) {
+        const next = preview()!;
+        if (JSON.stringify(next) !== JSON.stringify(layout())) saveLayout(next);
+      } else if (wasEditing) setEdit(c);
+      setPreview(null);
+      setGhost(null);
       setDragged(null);
       setOver(null);
     };
@@ -138,6 +179,12 @@ export function Dashboard() {
         <Show when={isAdmin()}>
           <div class="flex items-center gap-2">
             <Show when={editing()}>
+              <Select
+                class="w-28"
+                options={[{ value: "apps", label: "Apps" }, { value: "cards", label: "Cards" }]}
+                value={style()}
+                onChange={(v) => saveLayout({ ...layout(), style: v })}
+              />
               <Button onClick={() => setAdding(true)}>
                 <Icon name="plus" class="size-3.5" /> Add
               </Button>
@@ -171,13 +218,13 @@ export function Dashboard() {
         </div>
       </Show>
 
-      <Show when={live.stacks && dashboard()} fallback={<Grid><For each={Array(8)}>{() => <div class="flex flex-col items-center gap-2"><div class="size-14 rounded-2xl bg-line pulse" /><div class="h-2.5 w-12 rounded bg-line pulse" /></div>}</For></Grid>}>
+      <Show when={live.stacks && dashboard()} fallback={<Grid style={style()}><For each={Array(8)}>{() => <div class="flex flex-col items-center gap-2"><div class="size-14 rounded-2xl bg-line pulse" /><div class="h-2.5 w-12 rounded bg-line pulse" /></div>}</For></Grid>}>
         <Show
           when={!query()}
           fallback={
-            <Grid>
+            <Grid style={style()}>
               <For each={found()} fallback={<p class="col-span-full text-sm text-muted">Nothing called “{query()}”.</p>}>
-                {(c, i) => <CardView card={c} first={i() === 0} />}
+                {(c, i) => <CardView card={c} style={style()} first={i() === 0} />}
               </For>
             </Grid>
           }
@@ -186,7 +233,7 @@ export function Dashboard() {
             {(g, gi) => (
               <section
                 data-group={g.id}
-                class={`rounded-2xl transition-colors ${editing() ? `border border-dashed p-3 ${over() === `group:${g.id}` ? "border-primary bg-primary-soft" : "border-line"}` : ""}`}
+                class={`rounded-2xl transition-colors ${editing() ? `border border-dashed p-3 ${over() === g.id ? "border-primary bg-primary-soft" : "border-line"}` : ""}`}
               >
                 <Show when={g.name || editing()}>
                   <div class="mb-3 flex items-center gap-2">
@@ -220,17 +267,9 @@ export function Dashboard() {
                     </Show>
                   </div>
                 </Show>
-                <Grid>
+                <Grid style={style()}>
                   <For each={g.cards}>
-                    {(c) => (
-                      <CardView
-                        card={c}
-                        editing={editing()}
-                        dragging={dragged() === c.id}
-                        over={over() === c.id}
-                        onPointerDown={press(c)}
-                      />
-                    )}
+                    {(c) => <CardView card={c} style={style()} editing={editing()} dragging={dragged() === c.id} onPointerDown={press(c)} />}
                   </For>
                 </Grid>
                 <Show when={editing() && !g.cards.length}>
@@ -244,18 +283,37 @@ export function Dashboard() {
           </Show>
         </Show>
       </Show>
+      {/* the dragged card, under the pointer; its place in the grid stays as a faint gap */}
+      <Show when={ghost()}>
+        {(g) => (
+          <div
+            class="pointer-events-none fixed z-50 scale-105 drop-shadow-xl"
+            style={{ left: `${g().x}px`, top: `${g().y}px`, width: `${g().w}px`, height: `${g().h}px` }}
+          >
+            <CardView card={g().card} style={style()} editing ghost />
+          </div>
+        )}
+      </Show>
       <CardEditor card={edit()} onClose={() => setEdit(null)} />
       <AddCards open={adding()} onClose={() => setAdding(false)} />
     </div>
   );
 }
 
-/** The home-screen grid: 4 columns on a phone up to 8 on a wide screen; wide and large cards span 2. */
-function Grid(props: { children: JSX.Element }) {
-  return <div class="grid grid-flow-row-dense auto-rows-[108px] grid-cols-4 gap-x-3 gap-y-4 sm:grid-cols-6 lg:grid-cols-8">{props.children}</div>;
+/** Apps: the home-screen grid, 4 columns on a phone up to 8 on a wide screen. Cards: 1 to 3 columns of tiles. */
+function Grid(props: { style: Style; children: JSX.Element }) {
+  return (
+    <div
+      class={`grid grid-flow-row-dense ${
+        props.style === "apps" ? "auto-rows-[108px] grid-cols-4 gap-x-3 gap-y-4 sm:grid-cols-6 lg:grid-cols-8" : "auto-rows-[minmax(76px,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      }`}
+    >
+      {props.children}
+    </div>
+  );
 }
 
-function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragging?: boolean; over?: boolean; onPointerDown?: (e: PointerEvent) => void }) {
+function CardView(props: { card: Card; style: Style; first?: boolean; editing?: boolean; dragging?: boolean; ghost?: boolean; onPointerDown?: (e: PointerEvent) => void }) {
   const c = () => props.card;
   const v = () => view(c());
   const size = () => c().size as Size;
@@ -265,11 +323,11 @@ function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragg
   // a long press or drag mustn't also open the link
   const guard = (e: MouseEvent) => props.editing && e.preventDefault();
   const frame = () =>
-    `relative no-callout ${SPAN[size()]} ${props.editing ? "wiggle touch-none cursor-grab" : ""} ${props.dragging ? "opacity-40" : ""} ${
-      props.over ? "rounded-2xl ring-2 ring-primary ring-offset-2 ring-offset-bg" : ""
+    `relative no-callout ${props.ghost ? "h-full" : SPAN[props.style][size()]} ${props.editing && !props.dragging && !props.ghost ? "wiggle touch-none cursor-grab" : ""} ${
+      props.dragging ? "opacity-25" : ""
     }`;
   return (
-    <div data-card={c().id} class={frame()} onPointerDown={props.onPointerDown} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => props.editing && e.preventDefault()}>
+    <div data-card={props.ghost ? undefined : c().id} class={frame()} onPointerDown={props.onPointerDown} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => props.editing && e.preventDefault()}>
       <Show
         when={v()}
         fallback={
@@ -280,7 +338,7 @@ function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragg
       >
         {(view) => (
           <Show
-            when={!widget() && size() === "small"}
+            when={!widget() && size() === "small" && props.style === "apps"}
             fallback={
               <a
                 href={view().url}
@@ -293,7 +351,7 @@ function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragg
                 }}
                 class={`card flex h-full flex-col overflow-hidden p-3.5 ${props.editing ? "" : "tile"} ${props.first ? "is-first" : ""}`}
               >
-                <Show when={widget()} fallback={<WideApp view={view()} size={size()} tone={tone()} updates={updates()} />}>
+                <Show when={widget()} fallback={<WideApp view={view()} size={props.style === "cards" && size() === "small" ? "tile" : size()} tone={tone()} updates={updates()} />}>
                   <Widget widget={c().ref} size={size()} />
                 </Show>
               </a>
@@ -330,9 +388,10 @@ function CardView(props: { card: Card; first?: boolean; editing?: boolean; dragg
   );
 }
 
-function WideApp(props: { view: View; size: Size; tone: string; updates: number }) {
+function WideApp(props: { view: View; size: Size | "tile"; tone: string; updates: number }) {
   const s = () => props.view.stack;
   return (
+    <Show when={props.size !== "tile"} fallback={<TileApp view={props.view} tone={props.tone} />}>
     <div class="flex h-full flex-col gap-2">
       <div class="flex items-center gap-3">
         <StackIcon icon={props.view.icon} name={props.view.name} label={props.view.label} size={props.size === "large" ? "size-14" : "size-10"} />
@@ -370,6 +429,41 @@ function WideApp(props: { view: View; size: Size; tone: string; updates: number 
           </For>
         </div>
       </Show>
+    </div>
+    </Show>
+  );
+}
+
+/** The 1.x tile: icon, name, description (or a chip per web UI), status dot and an arrow on hover. */
+function TileApp(props: { view: View; tone: string }) {
+  const s = () => props.view.stack;
+  return (
+    <div class="flex h-full items-center gap-3">
+      <StackIcon icon={props.view.icon} name={props.view.name} label={props.view.label} size="size-10" />
+      <div class="min-w-0 flex-1">
+        <span class="block truncate font-bold">{props.view.label}</span>
+        <div class="flex flex-wrap items-center gap-1.5 overflow-hidden text-xs text-muted">
+          <Show when={(s()?.links.length ?? 0) > 1} fallback={<span class="truncate">{props.view.description}</span>}>
+            <For each={s()!.links}>
+              {(l) => (
+                <a
+                  href={linkUrl(l)}
+                  target="_blank"
+                  rel="noopener"
+                  class="relative z-10 rounded-md bg-hover px-1.5 py-0.5 transition-colors hover:bg-primary-soft hover:text-primary"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {l.label}
+                </a>
+              )}
+            </For>
+          </Show>
+        </div>
+      </div>
+      <Show when={s()}>
+        <span class={`size-2 shrink-0 rounded-full ${DOT[props.tone as keyof typeof DOT]}`} title={`${s()!.running}/${s()!.services.length} running`} />
+      </Show>
+      <Icon name="arrow" class="tile-arrow size-4 shrink-0 text-primary" />
     </div>
   );
 }

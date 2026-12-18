@@ -158,6 +158,7 @@ class Layout(BaseModel):
 
     groups: list[Group]
     removed: list[str] = []
+    style: str = "apps"  # apps (icons, names under them) or cards (tiles with description and links)
 
 
 class Dashboard(BaseModel):
