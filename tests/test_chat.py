@@ -15,11 +15,14 @@ from homie.chat import session
 
 
 class FakeClient:
-    """Answers with a tool call, its result and text; with hang=True waits until interrupted."""
+    """Answers with a tool call, its result and text; with hang=True waits until interrupted; with wedged=True ignores
+    the interrupt (like a Claude Code stuck on a macOS prompt) and only dies when disconnected."""
 
-    def __init__(self, hang=False):
-        self.hang = hang
+    def __init__(self, hang=False, wedged=False):
+        self.hang = hang or wedged
+        self.wedged = wedged
         self.interrupted = asyncio.Event()
+        self.gone = asyncio.Event()
         self.prompts = []
 
     async def connect(self):
@@ -29,10 +32,12 @@ class FakeClient:
         self.prompts.append(prompt)
 
     async def interrupt(self):
+        if self.wedged:
+            await asyncio.Event().wait()
         self.interrupted.set()
 
     async def disconnect(self):
-        pass
+        self.gone.set()
 
     async def receive_response(self):
         yield StreamEvent(
@@ -41,6 +46,9 @@ class FakeClient:
             event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Look"}},
         )
         yield AssistantMessage(content=[ToolUseBlock(id="t1", name="mcp__homie__list_stacks", input={})], model="m")
+        if self.wedged:
+            await self.gone.wait()
+            raise RuntimeError("Command failed with exit code -9")
         if self.hang:
             await self.interrupted.wait()
             yield ResultMessage(
@@ -104,6 +112,49 @@ def test_stop_interrupts_a_hanging_turn(monkeypatch):
     chat_id = asyncio.run(go())
     assert not session.busy(chat_id)
     assert session.history(chat_id)[-1] | {"n": 0} == {"kind": "done", "cost": None, "stopped": True, "n": 0}
+
+
+def test_stop_ends_a_claude_that_ignores_the_interrupt(monkeypatch):
+    fake = FakeClient(wedged=True)
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume, read_only=True: fake)
+    monkeypatch.setattr(session, "STOP_GRACE_S", 0.05)
+
+    async def go():
+        chat_id = session.new_chat("wedged", "admin")
+        await session.send(chat_id, "ls /Volumes", [])
+        await asyncio.sleep(0.05)
+        assert await session.stop(chat_id)
+        await asyncio.wait_for(asyncio.gather(session._open[chat_id].task, return_exceptions=True), 2)
+        return chat_id
+
+    chat_id = asyncio.run(go())
+    assert fake.gone.is_set() and not session.busy(chat_id)
+    errors = [e["text"] for e in session.history(chat_id) if e["kind"] == "error"]
+    assert errors == ["Claude did not react to Stop: ended it. Your next message starts it again."]
+
+
+def test_the_watchdog_ends_a_tool_that_runs_too_long(monkeypatch):
+    fake = FakeClient(wedged=True)
+    monkeypatch.setattr(session, "make_client", lambda chat_id, resume, read_only=True: fake)
+    monkeypatch.setattr(session.settings, "section", lambda name: {"timeout_s": 0, "model": "opus", "name": "x"})
+    monkeypatch.setattr(session.asyncio, "sleep", _fast_sleep)
+
+    async def go():
+        chat_id = session.new_chat("slow", "admin")
+        await session.send(chat_id, "go", [])
+        await asyncio.wait_for(asyncio.gather(session._open[chat_id].task, return_exceptions=True), 2)
+        return chat_id
+
+    chat_id = asyncio.run(go())
+    assert fake.gone.is_set() and not session.busy(chat_id)
+    assert session.history(chat_id)[-1]["text"].startswith("A tool ran longer than 0 s: ended Claude.")
+
+
+_real_sleep = asyncio.sleep
+
+
+async def _fast_sleep(s):
+    await _real_sleep(min(s, 0.01))
 
 
 def test_real_clients_build_for_both_modes():

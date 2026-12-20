@@ -4,8 +4,8 @@ Entries (SQLite chat_messages, and live on "chat:<id>"):
   {kind: "user", text, context: [label]}     {kind: "assistant", text}
   {kind: "tool", id, name, input}            {kind: "tool_result", id, text, error}
   {kind: "error", text}                      {kind: "done", cost}   (end of a turn)
-While Claude writes, "chat:<id>" also carries {kind: "delta", text}. Stop interrupts the turn; a tool call running longer
-than Settings → Chat → timeout is interrupted the same way.
+While Claude writes, "chat:<id>" also carries {kind: "delta", text}. Stop interrupts the turn and ends the Claude process
+when it doesn't react; a tool call running longer than Settings → Chat → timeout ends it too.
 """
 
 import asyncio
@@ -29,6 +29,7 @@ SYSTEM = (
     "Answer briefly; the user reads on a phone as often as on a desktop."
 )
 IDLE_S = 15 * 60  # a chat nobody wrote to for this long gives its Claude process back
+STOP_GRACE_S = 5  # how long Stop waits for Claude to take the interrupt before ending the process
 
 
 def _entry(chat_id: str, entry: dict) -> None:
@@ -131,6 +132,7 @@ class Chat:
         self.client: Any = None
         self.task: asyncio.Task | None = None
         self.tool_started: float | None = None
+        self.killed = False
         self.last_used = time.time()
 
     @property
@@ -145,13 +147,15 @@ class Chat:
 
     async def send(self, text: str) -> None:
         self.last_used = time.time()
+        self.killed = False
         watchdog = asyncio.create_task(self._watch_tools())
         try:  # every failure, starting Claude too, ends up in the chat as an error
             await self.ensure()
             await self.client.query(text)
             await self._receive()
         except Exception as error:  # the Claude process died: say so and start a fresh one next time
-            _entry(self.id, {"kind": "error", "text": f"{type(error).__name__}: {error}"})
+            if not self.killed:  # kill() ended it and already said why
+                _entry(self.id, {"kind": "error", "text": f"{type(error).__name__}: {error}"})
             await self.close()
         finally:
             watchdog.cancel()
@@ -218,13 +222,25 @@ class Chat:
         while True:
             await asyncio.sleep(2)
             if self.tool_started and time.time() - self.tool_started > limit:
-                self.tool_started = None
-                _entry(self.id, {"kind": "error", "text": f"A tool ran longer than {limit} s: stopped it."})
-                await self.client.interrupt()
+                await self.kill(f"A tool ran longer than {limit} s: ended Claude. Your next message starts it again.")
+                return
 
     async def stop(self) -> None:
-        if self.client is not None and self.busy:
-            await self.client.interrupt()
+        if self.client is None or not self.busy:
+            return
+        try:
+            await asyncio.wait_for(self.client.interrupt(), STOP_GRACE_S)
+        except Exception:  # timeout too: a wedged Claude Code (e.g. a macOS permission prompt) never answers
+            await self.kill("Claude did not react to Stop: ended it. Your next message starts it again.")
+
+    async def kill(self, why: str) -> None:
+        """End the Claude process and the turn, whatever state they are in."""
+        _entry(self.id, {"kind": "error", "text": why})
+        self.killed = True
+        task = self.task
+        await asyncio.shield(self.close())  # the SDK's close escalates to kill; a raw cancel would cut that short
+        if task is not None and not task.done():
+            task.cancel()
 
     async def close(self) -> None:
         client, self.client = self.client, None

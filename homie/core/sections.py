@@ -130,6 +130,6 @@ class Chat(Section):
     options = (
         Option("model", "Model", "opus", choices=(("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"))),
         Option(
-            "timeout_s", "Stop a tool after", 300, "Seconds a single tool call may run before it is cancelled.", min=10
+            "timeout_s", "Stop a tool after", 600, "Seconds a single tool call may run before Claude is ended.", min=10
         ),
     )
