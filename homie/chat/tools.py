@@ -18,10 +18,12 @@ def _text(value: Any, error: bool = False) -> dict:
     return {"content": [{"type": "text", "text": text[:30_000]}], **({"is_error": True} if error else {})}
 
 
-async def _call(fn, *args) -> dict:
-    """Run blocking homie code off the event loop; errors go back to Claude as tool errors."""
+async def _call(fn, *args, timeout: float | None = 120) -> dict:
+    """Run blocking homie code off the event loop; errors and timeouts go back to Claude as tool errors."""
     try:
-        return _text(await asyncio.to_thread(fn, *args))
+        return _text(await asyncio.wait_for(asyncio.to_thread(fn, *args), timeout))
+    except TimeoutError:  # the thread can't be stopped and finishes in the background
+        return _text(f"Gave up waiting after {timeout:.0f} s; it may still be running (see recent_runs).", error=True)
     except Exception as error:
         return _text(f"{type(error).__name__}: {error}", error=True)
 
@@ -71,7 +73,7 @@ async def stack_action(args: dict) -> dict:
         ok = actions.act(args["action"], args["target"], "chat", echo=lines.append)
         return ("worked\n" if ok else "FAILED\n") + "\n".join(lines[-40:])
 
-    return await _call(run)
+    return await _call(run, timeout=600)  # an update pulls images
 
 
 @tool(
@@ -140,7 +142,7 @@ async def try_automation_code(args: dict) -> dict:
             time.sleep(1)
         return "still running after 10 minutes"
 
-    return await _call(run)
+    return await _call(run, timeout=None)  # waits up to 10 minutes itself
 
 
 TOOLS = [

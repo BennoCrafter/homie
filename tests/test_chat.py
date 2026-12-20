@@ -189,3 +189,12 @@ def test_list_stacks_is_compact():
 
     out = asyncio.run(tools.list_stacks.handler({}))["content"][0]["text"]
     assert "notes" not in out and len(out) < 30_000
+
+
+def test_a_slow_tool_comes_back_as_an_error():
+    import time
+
+    from homie.chat import tools
+
+    out = asyncio.run(tools._call(time.sleep, 1, timeout=0.05))
+    assert out["is_error"] and "Gave up waiting after 0 s" in out["content"][0]["text"]
