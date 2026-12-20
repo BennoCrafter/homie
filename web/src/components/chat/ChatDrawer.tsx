@@ -58,7 +58,7 @@ export function ChatDrawer() {
       <button
         type="button"
         onClick={() => setChatOpen(true)}
-        class="fixed right-5 bottom-5 z-30 transition-transform hover:-translate-y-0.5 active:scale-95 flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-card hover:brightness-110"
+        class="fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 transition-transform hover:-translate-y-0.5 active:scale-95 flex cursor-pointer items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-card hover:brightness-110"
         aria-label="Ask Claude (⌘K)"
       >
         <Icon name="sparkle" class="size-4" /> Ask

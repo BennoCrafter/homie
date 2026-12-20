@@ -90,6 +90,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* iOS zooms into any field under 16px when it gets focus, and stays zoomed */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 ::selection {
   background: var(--primary-soft);
 }

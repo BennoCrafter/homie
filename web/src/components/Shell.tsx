@@ -107,19 +107,19 @@ export function Shell(props: { children: JSX.Element }) {
         </div>
         {footer()}
       </aside>
-      <header class="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
+      <header class="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 backdrop-blur md:hidden">
         <div class="flex items-center gap-2">{logo("size-6")}{version()}</div>
         <button type="button" class="cursor-pointer rounded-md p-1.5 hover:bg-hover" aria-label="Menu" onClick={() => setMenu(!menu())}>
           <Icon name={menu() ? "x" : "menu"} class="size-5" />
         </button>
       </header>
       <Show when={menu()}>
-        <div class="page-in fixed inset-x-0 top-[57px] z-30 border-b border-line bg-bg p-3 md:hidden">
+        <div class="page-in fixed inset-x-0 top-[calc(57px+env(safe-area-inset-top))] z-30 border-b border-line bg-bg p-3 md:hidden">
           {nav()}
           <div class="mt-3">{footer()}</div>
         </div>
       </Show>
-      <main class="mx-auto w-full max-w-[1200px] px-4 pt-6 pb-20 md:px-8 md:pt-8">{props.children}</main>
+      <main class="mx-auto w-full max-w-[1200px] px-4 pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-8">{props.children}</main>
       <ChatDrawer />
     </div>
   );

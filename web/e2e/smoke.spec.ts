@@ -137,3 +137,18 @@ test("dashboard on a phone: long press starts editing, a tap opens the editor", 
   await card.click();
   await expect(page.getByRole("dialog")).toContainText("Size");
 });
+
+test("chat on a phone: the field doesn't make iOS zoom, the sheet fits the screen", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true });
+  const page = await context.newPage();
+  await login(page);
+  await page.getByRole("button", { name: "Ask Claude (⌘K)" }).click();
+  const field = page.getByPlaceholder("Ask Claude…");
+  expect(await field.evaluate((e) => getComputedStyle(e).fontSize)).toBe("16px");
+  const edges = async () => {
+    const b = (await page.getByRole("dialog").boundingBox())!;
+    return [b.x + b.width, b.y + b.height];
+  };
+  await expect.poll(edges).toEqual([375, 667]); // once it has slid in
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});

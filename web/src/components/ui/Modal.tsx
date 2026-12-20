@@ -19,12 +19,12 @@ export function Modal(props: {
     <Dialog.Root open={props.open} onOpenChange={props.onOpenChange} modal={props.modal ?? true}>
       <Dialog.Portal>
         {props.modal !== false && <Dialog.Overlay class="anim-fade fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />}
-        <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"} ${props.modal === false ? "pointer-events-none [&>*]:pointer-events-auto" : ""}`}>
+        <div class={`fixed inset-x-0 top-(--vv-top,0px) z-40 flex h-(--vv-height,100dvh) ${sheet() ? "justify-end" : "items-center justify-center p-4"} ${props.modal === false ? "pointer-events-none [&>*]:pointer-events-auto" : ""}`}>
           <Dialog.Content
             style={sheet() && props.width ? { width: `min(${props.width}px, 100vw)` } : undefined}
             class={`surface relative flex flex-col border border-line shadow-card outline-none ${
               sheet()
-                ? "anim-sheet h-full w-[min(440px,100vw)] border-y-0 border-r-0"
+                ? "anim-sheet h-full w-[min(440px,100vw)] border-y-0 border-r-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
                 : "anim-pop max-h-[calc(100vh-2rem)] w-[min(560px,100%)] rounded-2xl"
             } ${props.class ?? ""}`}
           >
