@@ -4,10 +4,11 @@ fine again; automations decide who hears about it. `homie host doctor` and the H
 import shutil
 import threading
 import time
+from pathlib import Path
 
 from homie import events, live
 from homie.core import db, docker, gitops, paths, settings
-from homie.host import timemachine
+from homie.host import setup, timemachine
 from homie.stacks import model
 
 CONTAINER_TICKS = 2  # a container must look broken twice in a row: restarts and blips don't page you
@@ -81,6 +82,18 @@ def checks() -> list[dict]:
             "never synced" if age is None else f"synced {age:.0f}h ago",
             "Run “Copy backups offsite”",
         )
+    tcc = Path.home() / "Library/Application Support/com.apple.TCC/TCC.db"  # only readable with Full Disk Access
+    try:
+        tcc.open("rb").close()
+        disk_access = True
+    except OSError:
+        disk_access = False
+    add(
+        "Disk access",
+        disk_access,
+        "Full Disk Access" if disk_access else "no Full Disk Access (the chat freezes on /Volumes)",
+        f"System Settings › Privacy & Security › Full Disk Access: add {setup.LAUNCHER}, then restart homie",
+    )
     tm = timemachine.info()
     if tm["destinations"]:
         ok, detail = timemachine.health(tm, h["backup_max_age_hours"])

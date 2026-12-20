@@ -18,6 +18,7 @@ SCRIPTS = paths.PACKAGE / "host" / "scripts"
 CASKS = ("orbstack",)  # Docker
 FORMULAS = ("uv", "rclone", "socat")  # homie runs on uv; rclone: offsite copies; socat: the Zigbee bridge
 DISPLAY_SLEEP_MIN = 15  # the Mac never sleeps; its screen does
+LAUNCHER = Path.home() / ".local/share/homie/homie-serve"  # Full Disk Access is granted to this file
 
 
 def stable(path: Path) -> Path:
@@ -132,6 +133,18 @@ def agent(name: str, argv: list[str], keep_alive: bool = True) -> None:
     subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(plist)], check=True)
 
 
+def launcher() -> Path:
+    """Build homie-serve.c into LAUNCHER, only when the source changed: a new build is a new binary for macOS, and
+    its Full Disk Access would have to be granted again."""
+    source = SCRIPTS / "homie-serve.c"
+    built = LAUNCHER.with_suffix(".c")
+    if not LAUNCHER.exists() or not built.exists() or built.read_bytes() != source.read_bytes():
+        LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cc", "-O2", "-o", str(LAUNCHER), str(source)], check=True)
+        shutil.copyfile(source, built)
+    return LAUNCHER
+
+
 def remove_agent(label: str) -> bool:
     plist = AGENTS / f"{label}.plist"
     if not plist.exists():
@@ -148,10 +161,11 @@ def jobs(say: Callable[[str], None], homeassistant: bool = False) -> None:
         if remove_agent(old):
             say(f"removed {old}")
     homie = shutil.which("homie") or "/opt/homebrew/bin/homie"
-    agent("serve", [homie, "serve"])
+    agent("serve", [str(launcher()), homie, "serve"])
     say(
         f"homie serve runs at login (log: ~/Library/Logs/homie-serve.log), portal on port {settings.section('server')['port']}"
     )
+    say(f"Give {LAUNCHER} Full Disk Access (System Settings → Privacy & Security), so the chat can reach /Volumes")
     if homeassistant:
         agent("ha-vm", [str(stable(SCRIPTS / "ha-vm")), "start"], keep_alive=False)
         agent("zigbee-bridge", [str(stable(SCRIPTS / "zigbee-bridge"))])

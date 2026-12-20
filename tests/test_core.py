@@ -71,3 +71,15 @@ def test_live_snapshot_reaches_new_subscribers():
 def test_health_is_public_with_checks():
     r = TestClient(create_app()).get("/api/health")
     assert r.status_code == 200 and {"version", "checkedAt", "checks"} <= set(r.json())
+
+
+def test_the_launcher_is_built_once_and_passes_the_exit_code_on(tmp_path, monkeypatch):
+    import subprocess
+
+    from homie.host import setup
+
+    monkeypatch.setattr(setup, "LAUNCHER", tmp_path / "homie-serve")
+    built = setup.launcher()
+    first = built.stat().st_mtime_ns
+    assert setup.launcher().stat().st_mtime_ns == first  # unchanged source: same binary, Full Disk Access stays
+    assert subprocess.run([str(built), "sh", "-c", "exit 3"]).returncode == 3
